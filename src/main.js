@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
 
 const isTauri = Boolean(window.__TAURI_INTERNALS__);
-const state = { providers: [], activeProviderId: null, messages: [], busy: false };
+const state = { providers: [], activeProviderId: null, messages: [], busy: false, providerFormKind: "openai", googleAuthMode: "api_key" };
 const labels = {
   openai: "OpenAI",
   anthropic: "Anthropic",
@@ -34,6 +34,12 @@ function esc(value = "") {
 
 function activeProvider() {
   return state.providers.find(({ id }) => id === state.activeProviderId) ?? null;
+}
+
+function connectionLabel(provider) {
+  if (provider.kind === "google" && provider.googleOAuth) return state.googleOAuthConnected ? "Google account" : "Google sign-in needed";
+  if (provider.kind === "google") return "Google AI Studio API key";
+  return labels[provider.kind];
 }
 
 function providerMark(kind) {
@@ -74,7 +80,7 @@ function render() {
             <textarea name="prompt" rows="1" placeholder="${active ? `Message ${esc(active.name)}…` : "Add a provider to start a conversation"}" ${!active || state.busy ? "disabled" : ""}></textarea>
             <div class="composer-actions"><span>Enter to send <kbd>↵</kbd> · New line <kbd>Shift ↵</kbd></span><button class="send-button" type="submit" ${!active || state.busy ? "disabled" : ""} aria-label="Send message">${icon.send}</button></div>
           </form>
-          <p class="model-caption">${active ? `${esc(active.model)} · ${labels[active.kind]}${active.kind === "ollama" ? " · Runs on your device" : ""}` : "Your assistant, your choice — connect a provider to get started."}</p>
+          <p class="model-caption">${active ? `${esc(active.model)} · ${connectionLabel(active)}${active.kind === "ollama" ? " · Runs on your device" : ""}` : "Your assistant, your choice — connect a provider to get started."}</p>
         </footer>
       </main>
       <div id="modal-root"></div>
@@ -116,20 +122,38 @@ function manageModal() {
         <p class="modal-intro">Connect a hosted provider with an API key, or use an Ollama model running on this PC.</p>
         <form id="provider-form">
           <label>PROVIDER<select name="kind">
-            <option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI Studio</option><option value="ollama">Ollama · local</option>
+            <option value="openai" ${state.providerFormKind === "openai" ? "selected" : ""}>OpenAI</option><option value="anthropic" ${state.providerFormKind === "anthropic" ? "selected" : ""}>Anthropic</option><option value="google" ${state.providerFormKind === "google" ? "selected" : ""}>Google AI Studio</option><option value="ollama" ${state.providerFormKind === "ollama" ? "selected" : ""}>Ollama · local</option>
           </select></label>
+          <label class="google-auth-mode" hidden>GOOGLE CONNECTION<select name="googleAuthMode"><option value="api_key" ${state.googleAuthMode === "api_key" ? "selected" : ""}>API key</option><option value="oauth" ${state.googleAuthMode === "oauth" ? "selected" : ""}>Sign in with Google</option></select></label>
           <div class="form-grid">
             <label>DISPLAY NAME<input name="name" placeholder="e.g. Work assistant" maxlength="48" required></label>
             <label>MODEL<input name="model" placeholder="${defaults.openai}" required></label>
             <label class="base-url-label">BASE URL <span>(optional)</span><input name="baseUrl" placeholder="Default provider endpoint"></label>
             <label class="api-key-label">API KEY<input name="apiKey" type="password" placeholder="Paste your API key" autocomplete="off"></label>
           </div>
+          <section class="google-oauth-setup" hidden aria-label="Google OAuth setup">
+            <div class="oauth-heading"><span>${icon.shield}</span><div><b>Google account connection</b><small>Sign in securely in your system browser. Tokens stay in Windows Credential Manager.</small></div></div>
+            <div class="oauth-fields">
+              <label>DESKTOP OAUTH CLIENT ID<input name="googleClientId" maxlength="256" value="${esc(state.googleOAuthClientId ?? "")}" placeholder="123…apps.googleusercontent.com" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
+              <label>GOOGLE CLOUD PROJECT ID<input name="googleProjectId" maxlength="30" value="${esc(state.googleOAuthProjectId ?? "")}" placeholder="my-gemini-project" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
+            </div>
+            <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Windows Credential Manager is unavailable. Check your Windows account and Credential Manager before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
+            <div class="oauth-actions">
+              <button class="secondary-button" type="button" data-action="save-google-oauth" ${state.googleOAuthConnected ? "disabled" : ""}>Save setup</button>
+              <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${state.googleOAuthConfigured && state.googleOAuthStorageAvailable ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
+              ${state.googleOAuthConnected ? '<button class="disconnect-button" type="button" data-action="disconnect-google-oauth">Disconnect</button>' : ""}
+            </div>
+            ${state.googleOAuthConnected ? '<div class="oauth-add-model"><p>Sign-in is ready. Set a model name and optional endpoint above, then add this Gemini connection.</p><button class="primary-button" type="button" data-action="add-google-oauth-model">Add Gemini model</button></div>' : ""}
+            <div class="oauth-help">Setup required once: create a Google Cloud project, enable the Generative Language API, configure the OAuth consent screen and test users, then create a <b>Desktop app</b> OAuth client. The client secret is not needed or embedded.
+              <div><button type="button" data-google-page="clients">OAuth clients</button><button type="button" data-google-page="audience">Test users</button><button type="button" data-google-page="api">Enable Gemini API</button><button type="button" data-google-page="guide">OAuth guide</button></div>
+            </div>
+          </section>
           <p class="security-note">${icon.shield}<span id="security-copy">Your key is stored in Windows Credential Manager and won’t be shown again.</span></p>
-          <button class="primary-button" type="submit">Add model ${icon.chevron}</button>
+          <button class="primary-button" type="submit">${state.googleOAuthConnected ? "Add Gemini model" : "Add model"} ${icon.chevron}</button>
         </form>
         ${state.providers.length ? `<div class="connected-title">CONNECTED MODELS</div><div class="connected-list">${state.providers.map((provider) => `
           <div class="connected-row" data-row="${esc(provider.id)}">
-            ${providerMark(provider.kind)}<span class="connected-copy"><b>${esc(provider.name)}</b><small>${esc(provider.model)} · ${labels[provider.kind]}</small></span>
+            ${providerMark(provider.kind)}<span class="connected-copy"><b>${esc(provider.name)}</b><small>${esc(provider.model)} · ${connectionLabel(provider)}</small></span>
             <button class="test-button" data-action="test" data-id="${esc(provider.id)}">Test</button>
             <button class="remove-button" data-action="remove" data-id="${esc(provider.id)}" aria-label="Remove ${esc(provider.name)}">${icon.trash}</button>
           </div>`).join("")}</div>` : ""}
@@ -172,27 +196,45 @@ function bindModalEvents() {
   });
   document.querySelector(".close-modal")?.addEventListener("click", closeModal);
   const kindInput = document.querySelector("select[name='kind']");
-  kindInput?.addEventListener("change", () => updateProviderForm(kindInput.value));
-  updateProviderForm(kindInput?.value ?? "openai");
+  kindInput?.addEventListener("change", () => updateProviderForm(kindInput.value, kindInput.value === "google" ? state.googleAuthMode : "api_key"));
+  const authMode = document.querySelector("select[name='googleAuthMode']");
+  authMode?.addEventListener("change", () => updateProviderForm(kindInput.value, authMode.value));
+  updateProviderForm(kindInput?.value ?? "openai", authMode?.value ?? "api_key");
   document.querySelector("#provider-form")?.addEventListener("submit", addProvider);
+  document.querySelector("[data-action='save-google-oauth']")?.addEventListener("click", saveGoogleOAuthSetup);
+  document.querySelector("[data-action='connect-google-oauth']")?.addEventListener("click", connectGoogleOAuth);
+  document.querySelector("[data-action='disconnect-google-oauth']")?.addEventListener("click", disconnectGoogleOAuth);
+  document.querySelector("[data-action='add-google-oauth-model']")?.addEventListener("click", addGoogleOAuthProvider);
+  document.querySelectorAll("[data-google-page]").forEach((button) => button.addEventListener("click", () => openGooglePage(button.dataset.googlePage)));
   document.querySelectorAll("[data-action='test']").forEach((button) => button.addEventListener("click", () => testProvider(button)));
   document.querySelectorAll("[data-action='remove']").forEach((button) => button.addEventListener("click", () => removeProvider(button)));
 }
 
-function updateProviderForm(kind) {
+function updateProviderForm(kind, authMode = "api_key") {
   const local = kind === "ollama";
+  const googleOAuth = kind === "google" && authMode === "oauth";
+  const providerChanged = state.providerFormKind !== kind;
+  state.providerFormKind = kind;
+  state.googleAuthMode = authMode;
   const model = document.querySelector("input[name='model']");
   const key = document.querySelector("input[name='apiKey']");
   const base = document.querySelector("input[name='baseUrl']");
+  document.querySelector(".google-auth-mode").hidden = kind !== "google";
+  document.querySelector(".google-oauth-setup").hidden = !googleOAuth;
   model.placeholder = defaults[kind];
-  model.value = defaults[kind];
-  document.querySelector(".api-key-label").hidden = local;
+  if (providerChanged || !model.value.trim()) model.value = defaults[kind];
+  document.querySelector(".api-key-label").hidden = local || googleOAuth;
+  document.querySelector(".base-url-label").hidden = googleOAuth;
   document.querySelector(".base-url-label").classList.toggle("ollama-endpoint", local);
-  key.required = !local;
+  key.required = !local && !googleOAuth;
   base.placeholder = local ? "http://127.0.0.1:11434" : "Default provider endpoint";
-  document.querySelector("#security-copy").textContent = local
+  document.querySelector("#security-copy").textContent = googleOAuth
+    ? "OAuth access and refresh tokens are protected by Windows Credential Manager."
+    : local
     ? "Connects to your configured Ollama endpoint. No API key is needed."
     : "Your key is stored in Windows Credential Manager and won’t be shown again.";
+  document.querySelector(".security-note").hidden = googleOAuth;
+  document.querySelector("#provider-form > .primary-button").hidden = googleOAuth;
 }
 
 async function addProvider(event) {
@@ -200,12 +242,17 @@ async function addProvider(event) {
   const form = event.currentTarget;
   const button = form.querySelector(".primary-button");
   const formData = new FormData(form);
+  if (formData.get("kind") === "google" && formData.get("googleAuthMode") === "oauth") {
+    await addGoogleOAuthProvider();
+    return;
+  }
   const payload = {
     name: formData.get("name"),
     kind: formData.get("kind"),
     model: formData.get("model"),
     baseUrl: formData.get("baseUrl") || null,
-    apiKey: formData.get("kind") === "ollama" ? null : formData.get("apiKey"),
+    googleOAuth: formData.get("kind") === "google" && formData.get("googleAuthMode") === "oauth",
+    apiKey: formData.get("kind") === "ollama" || (formData.get("kind") === "google" && formData.get("googleAuthMode") === "oauth") ? null : formData.get("apiKey"),
   };
   button.disabled = true;
   button.textContent = "Saving…";
@@ -224,6 +271,91 @@ async function addProvider(event) {
     payload.apiKey = null;
     form.querySelector("input[name='apiKey']").value = "";
   }
+}
+
+async function addGoogleOAuthProvider() {
+  if (!state.googleOAuthConnected) {
+    notify("Sign in with Google before adding an OAuth-backed Gemini model.");
+    return;
+  }
+  const form = document.querySelector("#provider-form");
+  const data = new FormData(form);
+  const model = String(data.get("model") || "").trim();
+  const name = String(data.get("name") || "").trim();
+  if (!name || !model) {
+    notify("Enter a display name and model before adding Gemini.");
+    form.querySelector(!name ? "input[name='name']" : "input[name='model']")?.focus();
+    return;
+  }
+  const button = document.querySelector("[data-action='add-google-oauth-model']");
+  button.disabled = true;
+  button.textContent = "Adding…";
+  try {
+    sync(await invoke("add_provider", { provider: {
+      name, kind: "google", model, googleOAuth: true, baseUrl: null, apiKey: null,
+    } }));
+    state.messages = [];
+    closeModal();
+    render();
+    notify("Gemini model added.");
+  } catch (error) {
+    notify(error);
+    button.disabled = false;
+    button.textContent = "Add Gemini model";
+  }
+}
+
+async function saveGoogleOAuthSetup() {
+  const clientId = document.querySelector("input[name='googleClientId']").value.trim();
+  const projectId = document.querySelector("input[name='googleProjectId']").value.trim();
+  const button = document.querySelector("[data-action='save-google-oauth']");
+  button.disabled = true;
+  button.textContent = "Saving…";
+  try {
+    sync(await invoke("save_google_oauth_config", { setup: { clientId, projectId } }));
+    manageModal();
+    notify("Google OAuth setup saved.");
+  } catch (error) {
+    notify(error);
+    button.disabled = false;
+    button.textContent = "Save setup";
+  }
+}
+
+async function connectGoogleOAuth() {
+  if (!state.googleOAuthConfigured) {
+    notify("Enter your Google Desktop OAuth client ID and Cloud project ID, then save setup.");
+    document.querySelector("input[name='googleClientId']")?.focus();
+    return;
+  }
+  const button = document.querySelector("[data-action='connect-google-oauth']");
+  button.disabled = true;
+  button.textContent = "Waiting for Google…";
+  try {
+    sync(await invoke("connect_google_oauth"));
+    manageModal();
+    notify("Google account connected securely.");
+  } catch (error) {
+    notify(error);
+    button.disabled = false;
+    button.textContent = "✦ Sign in with Google";
+  }
+}
+
+async function disconnectGoogleOAuth() {
+  if (!window.confirm("Revoke Gemini access and remove its saved sign-in tokens from Windows Credential Manager?")) return;
+  try {
+    await invoke("disconnect_google_oauth");
+    sync(await invoke("get_state"));
+    manageModal();
+    notify("Google access revoked.");
+  } catch (error) { notify(error); }
+}
+
+async function openGooglePage(page) {
+  try {
+    await invoke("open_google_setup_page", { page });
+  } catch (error) { notify(error); }
 }
 
 async function testProvider(button) {
