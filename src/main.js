@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import { canConnectGoogleOAuth, createInitialState, syncAppState } from "./app-state.js";
 import "./style.css";
 
 const isTauri = Boolean(window.__TAURI_INTERNALS__);
-const state = { providers: [], activeProviderId: null, messages: [], busy: false, providerFormKind: "openai", googleAuthMode: "api_key" };
+const state = createInitialState();
 const labels = {
   openai: "OpenAI",
   anthropic: "Anthropic",
@@ -140,7 +141,7 @@ function manageModal() {
             <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Windows Credential Manager is unavailable. Check your Windows account and Credential Manager before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
             <div class="oauth-actions">
               <button class="secondary-button" type="button" data-action="save-google-oauth" ${state.googleOAuthConnected ? "disabled" : ""}>Save setup</button>
-              <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${state.googleOAuthConfigured && state.googleOAuthStorageAvailable ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
+              <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${canConnectGoogleOAuth(state) ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
               ${state.googleOAuthConnected ? '<button class="disconnect-button" type="button" data-action="disconnect-google-oauth">Disconnect</button>' : ""}
             </div>
             ${state.googleOAuthConnected ? '<div class="oauth-add-model"><p>Sign-in is ready. Set a model name and optional endpoint above, then add this Gemini connection.</p><button class="primary-button" type="button" data-action="add-google-oauth-model">Add Gemini model</button></div>' : ""}
@@ -424,8 +425,7 @@ async function sendMessage(event) {
 }
 
 function sync(result) {
-  state.providers = result.providers;
-  state.activeProviderId = result.activeProviderId;
+  syncAppState(state, result);
 }
 
 function closeModal() {

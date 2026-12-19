@@ -999,7 +999,8 @@ fn main() {
             send_chat,
             save_google_oauth_config,
             connect_google_oauth,
-            disconnect_google_oauth
+            disconnect_google_oauth,
+            open_google_setup_page
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bluegate");
