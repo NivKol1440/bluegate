@@ -30,6 +30,17 @@ npm run tauri build
 
 Installers are written under `src-tauri/target/release/bundle/`.
 
+## Publish a Windows release on GitHub
+
+Update the app version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then commit the changes and push a version tag:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The **Release Windows app** GitHub Actions workflow builds the MSI and NSIS installers and uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
+
 ## Connect a model
 
 Open **Manage models**, select a provider, choose a model, and add a display name. Hosted providers require an API key from the provider. Bluegate stores each key in **Windows Credential Manager**; the settings file contains provider name, model, and optional endpoint only. Keys are not returned to the frontend after storage. Remove a provider to delete its saved credential.
