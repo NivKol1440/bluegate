@@ -64,7 +64,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: BlueGate ${{ github.ref_name }}
-          releaseBody: Download the installer for Windows, macOS (Apple Silicon or Intel), or Linux from the release assets.
+          releaseName: xBluegate ${{ github.ref_name }}
+          releaseBody: xBluegate 2.0 — a simpler AI workspace with live system usage. Download the installer for Windows, macOS (Apple Silicon or Intel), or Linux from the release assets.
           releaseDraft: true
           args: ${{ matrix.args }}
