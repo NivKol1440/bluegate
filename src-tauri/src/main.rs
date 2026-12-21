@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use keyring::Entry;
+mod system_metrics;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use keyring::Entry;
 use rand::{rngs::OsRng, RngCore};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
@@ -152,39 +154,41 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn read_config(app: &AppHandle) -> Result<AppConfig, String> {
     match fs::read(config_path(app)?) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Provider settings could not be read.".to_string()),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|_| "Provider settings could not be read.".to_string()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AppConfig::default()),
         Err(_) => Err("Provider settings could not be read.".to_string()),
     }
 }
 
 fn write_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(config).map_err(|_| "Provider settings could not be saved.".to_string())?;
-    fs::write(config_path(app)?, bytes).map_err(|_| "Provider settings could not be saved.".to_string())
+    let bytes = serde_json::to_vec_pretty(config)
+        .map_err(|_| "Provider settings could not be saved.".to_string())?;
+    fs::write(config_path(app)?, bytes)
+        .map_err(|_| "Provider settings could not be saved.".to_string())
 }
 
 fn credential_entry(provider_id: &str) -> Result<Entry, String> {
-    Entry::new(KEYRING_SERVICE, provider_id).map_err(|_| "Windows credential storage is unavailable.".to_string())
+    Entry::new(KEYRING_SERVICE, provider_id)
+        .map_err(|_| "System keyring is unavailable.".to_string())
 }
 
 fn google_oauth_entry() -> Result<Entry, String> {
     Entry::new(KEYRING_SERVICE, GOOGLE_OAUTH_ACCOUNT)
-        .map_err(|_| "Windows credential storage is unavailable.".to_string())
+        .map_err(|_| "System keyring is unavailable.".to_string())
 }
 
 fn public_state(config: AppConfig) -> AppState {
     let providers = config
         .providers
         .into_iter()
-        .map(|provider| {
-            PublicProvider {
-                id: provider.id,
-                name: provider.name,
-                kind: provider.kind,
-                model: provider.model,
-                base_url: provider.base_url,
-                google_oauth: provider.google_oauth,
-            }
+        .map(|provider| PublicProvider {
+            id: provider.id,
+            name: provider.name,
+            kind: provider.kind,
+            model: provider.model,
+            base_url: provider.base_url,
+            google_oauth: provider.google_oauth,
         })
         .collect();
     let (google_oauth_storage_available, google_oauth_connected) = match google_oauth_entry() {
@@ -211,13 +215,18 @@ fn public_state(config: AppConfig) -> AppState {
 fn valid_google_tokens(tokens: &GoogleOAuthTokens) -> bool {
     !tokens.access_token.is_empty()
         && tokens.expires_at > 0
-        && tokens.refresh_token.as_deref().is_some_and(|token| !token.is_empty())
+        && tokens
+            .refresh_token
+            .as_deref()
+            .is_some_and(|token| !token.is_empty())
 }
 
 fn validate_google_oauth_config(config: &GoogleOAuthConfig) -> Result<(), &'static str> {
     let client_id = config.client_id.as_deref().unwrap_or("").trim();
     let project_id = config.project_id.as_deref().unwrap_or("").trim();
-    let client_prefix = client_id.strip_suffix(".apps.googleusercontent.com").unwrap_or("");
+    let client_prefix = client_id
+        .strip_suffix(".apps.googleusercontent.com")
+        .unwrap_or("");
     if client_id.len() > 256
         || client_prefix.len() < 12
         || !client_prefix
@@ -256,7 +265,12 @@ fn validate_new_provider(provider: &NewProvider) -> Result<(), &'static str> {
     if provider.google_oauth && provider.kind != ProviderKind::Google {
         return Err("Google OAuth can only be used with Google AI Studio.");
     }
-    if provider.google_oauth && provider.base_url.as_deref().is_some_and(|url| !url.trim().is_empty()) {
+    if provider.google_oauth
+        && provider
+            .base_url
+            .as_deref()
+            .is_some_and(|url| !url.trim().is_empty())
+    {
         return Err("Google OAuth uses Google's secure Gemini endpoint; a custom endpoint cannot receive its access token.");
     }
     if let Some(base_url) = &provider.base_url {
@@ -272,7 +286,9 @@ fn validate_new_provider(provider: &NewProvider) -> Result<(), &'static str> {
                 })
                 .unwrap_or(false);
             if !valid {
-                return Err("Enter an HTTP or HTTPS base URL without credentials or query parameters.");
+                return Err(
+                    "Enter an HTTP or HTTPS base URL without credentials or query parameters.",
+                );
             }
         }
     }
@@ -291,7 +307,8 @@ fn normalized_base_url(provider: &ProviderRecord) -> Result<Url, String> {
         .as_deref()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(default);
-    let mut url = Url::parse(base.trim()).map_err(|_| "The provider base URL is invalid.".to_string())?;
+    let mut url =
+        Url::parse(base.trim()).map_err(|_| "The provider base URL is invalid.".to_string())?;
     if !url.path().ends_with('/') {
         let path = format!("{}/", url.path());
         url.set_path(&path);
@@ -305,7 +322,11 @@ fn endpoint(provider: &ProviderRecord, suffix: &str) -> Result<Url, String> {
         .map_err(|_| "The provider endpoint is invalid.".to_string())
 }
 
-fn add_auth(request: reqwest::RequestBuilder, provider: &ProviderRecord, api_key: &str) -> reqwest::RequestBuilder {
+fn add_auth(
+    request: reqwest::RequestBuilder,
+    provider: &ProviderRecord,
+    api_key: &str,
+) -> reqwest::RequestBuilder {
     match provider.kind {
         ProviderKind::Openai => request.bearer_auth(api_key),
         ProviderKind::Anthropic => request
@@ -410,9 +431,15 @@ fn google_authorization_url(
 
 fn write_oauth_callback(stream: &mut TcpStream, success: bool) {
     let (status, body) = if success {
-        ("200 OK", "Gemini is connected. You can close this browser tab and return to Bluegate.")
+        (
+            "200 OK",
+            "Gemini is connected. You can close this browser tab and return to xBluegate.",
+        )
     } else {
-        ("400 Bad Request", "Bluegate could not verify this sign-in response. Return to the app and try again.")
+        (
+            "400 Bad Request",
+            "xBluegate could not verify this sign-in response. Return to the app and try again.",
+        )
     };
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n{body}",
@@ -421,21 +448,34 @@ fn write_oauth_callback(stream: &mut TcpStream, success: bool) {
     let _ = stream.write_all(response.as_bytes());
 }
 
-fn parse_oauth_callback_target(request: &str, expected_state: &str, expected_port: u16) -> Result<String, String> {
+fn parse_oauth_callback_target(
+    request: &str,
+    expected_state: &str,
+    expected_port: u16,
+) -> Result<String, String> {
     let mut lines = request.lines();
     let request_target = lines
         .next()
         .and_then(|line| {
             let mut parts = line.split_whitespace();
-            (parts.next() == Some("GET")).then(|| parts.next()).flatten()
+            (parts.next() == Some("GET"))
+                .then(|| parts.next())
+                .flatten()
         })
         .ok_or_else(|| "Google returned an invalid sign-in response.".to_string())?;
     let expected_host = format!("127.0.0.1:{expected_port}");
     let valid_host = lines
-        .find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("host")))
+        .find_map(|line| {
+            line.split_once(':')
+                .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
+        })
         .map(|(_, value)| value.trim() == expected_host)
         .unwrap_or(false);
-    if !valid_host || !request_target.starts_with('/') || request_target.starts_with("//") || request_target.split('?').next() != Some("/") {
+    if !valid_host
+        || !request_target.starts_with('/')
+        || request_target.starts_with("//")
+        || request_target.split('?').next() != Some("/")
+    {
         return Err("Google returned an invalid sign-in response.".to_string());
     }
     let callback = Url::parse(&format!("http://127.0.0.1{request_target}"))
@@ -445,20 +485,35 @@ fn parse_oauth_callback_target(request: &str, expected_state: &str, expected_por
         .find(|(key, _)| key == "state")
         .map(|(_, value)| value.into_owned());
     if returned_state.as_deref() != Some(expected_state) {
-        return Err("Google sign-in could not be verified. For your security, try again.".to_string());
+        return Err(
+            "Google sign-in could not be verified. For your security, try again.".to_string(),
+        );
     }
-    if let Some(error) = callback.query_pairs().find(|(key, _)| key == "error").map(|(_, value)| value.into_owned()) {
-        return Err(oauth_error(reqwest::StatusCode::BAD_REQUEST, &json!({"error": error})));
+    if let Some(error) = callback
+        .query_pairs()
+        .find(|(key, _)| key == "error")
+        .map(|(_, value)| value.into_owned())
+    {
+        return Err(oauth_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            &json!({"error": error}),
+        ));
     }
     callback
         .query_pairs()
         .find(|(key, _)| key == "code")
         .map(|(_, value)| value.into_owned())
         .filter(|code| !code.is_empty())
-        .ok_or_else(|| "Google did not return an authorization code. Try signing in again.".to_string())
+        .ok_or_else(|| {
+            "Google did not return an authorization code. Try signing in again.".to_string()
+        })
 }
 
-fn receive_oauth_callback(listener: TcpListener, expected_state: &str, expected_port: u16) -> Result<String, String> {
+fn receive_oauth_callback(
+    listener: TcpListener,
+    expected_state: &str,
+    expected_port: u16,
+) -> Result<String, String> {
     listener
         .set_nonblocking(true)
         .map_err(|_| "Could not prepare the secure Google sign-in callback.".to_string())?;
@@ -486,7 +541,10 @@ fn receive_oauth_callback(listener: TcpListener, expected_state: &str, expected_
                         }
                         Err(_) => {
                             write_oauth_callback(&mut stream, false);
-                            return Err("Could not read the Google sign-in response. Try signing in again.".to_string());
+                            return Err(
+                                "Could not read the Google sign-in response. Try signing in again."
+                                    .to_string(),
+                            );
                         }
                     }
                 }
@@ -501,7 +559,8 @@ fn receive_oauth_callback(listener: TcpListener, expected_state: &str, expected_
                     }
                     Err(error)
                         if error.starts_with("Google sign-in could not be verified.")
-                            || error.starts_with("Google returned an invalid sign-in response.") =>
+                            || error
+                                .starts_with("Google returned an invalid sign-in response.") =>
                     {
                         write_oauth_callback(&mut stream, false);
                     }
@@ -513,11 +572,15 @@ fn receive_oauth_callback(listener: TcpListener, expected_state: &str, expected_
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 if std::time::Instant::now() >= deadline {
-                    return Err("Google sign-in timed out. Reopen Manage models and try again.".to_string());
+                    return Err(
+                        "Google sign-in timed out. Reopen Manage models and try again.".to_string(),
+                    );
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(_) => return Err("Could not receive the Google sign-in response. Try again.".to_string()),
+            Err(_) => {
+                return Err("Could not receive the Google sign-in response. Try again.".to_string())
+            }
         }
     }
 }
@@ -541,7 +604,9 @@ async fn exchange_google_code(
         .form(&form)
         .send()
         .await
-        .map_err(|_| "Could not reach Google's token service. Check your internet connection.".to_string())?;
+        .map_err(|_| {
+            "Could not reach Google's token service. Check your internet connection.".to_string()
+        })?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -563,24 +628,33 @@ fn read_google_tokens() -> Result<GoogleOAuthTokens, String> {
     let serialized = match google_oauth_entry()?.get_password() {
         Ok(serialized) => serialized,
         Err(keyring::Error::NoEntry) => {
-            return Err("Gemini is not signed in. Choose Sign in with Google in Manage models.".to_string())
+            return Err(
+                "Gemini is not signed in. Choose Sign in with Google in Manage models.".to_string(),
+            )
         }
-        Err(_) => return Err("Google sign-in data could not be read from Windows Credential Manager.".to_string()),
+        Err(_) => {
+            return Err(
+                "Google sign-in data could not be read from the system keyring.".to_string(),
+            )
+        }
     };
-    let tokens: GoogleOAuthTokens = serde_json::from_str(&serialized)
-        .map_err(|_| "Saved Google sign-in data is invalid. Disconnect Google and sign in again.".to_string())?;
+    let tokens: GoogleOAuthTokens = serde_json::from_str(&serialized).map_err(|_| {
+        "Saved Google sign-in data is invalid. Disconnect Google and sign in again.".to_string()
+    })?;
     if !valid_google_tokens(&tokens) {
-        return Err("Saved Google sign-in data is incomplete. Sign in with Google again.".to_string());
+        return Err(
+            "Saved Google sign-in data is incomplete. Sign in with Google again.".to_string(),
+        );
     }
     Ok(tokens)
 }
 
 fn save_google_tokens(tokens: &GoogleOAuthTokens) -> Result<(), String> {
-    let serialized =
-        serde_json::to_string(tokens).map_err(|_| "Google sign-in data could not be saved.".to_string())?;
+    let serialized = serde_json::to_string(tokens)
+        .map_err(|_| "Google sign-in data could not be saved.".to_string())?;
     google_oauth_entry()?
         .set_password(&serialized)
-        .map_err(|_| "Google sign-in data could not be saved to Windows Credential Manager.".to_string())
+        .map_err(|_| "Google sign-in data could not be saved to the system keyring.".to_string())
 }
 
 async fn google_access_token(config: &GoogleOAuthConfig) -> Result<String, String> {
@@ -603,7 +677,9 @@ async fn google_access_token(config: &GoogleOAuthConfig) -> Result<String, Strin
         ])
         .send()
         .await
-        .map_err(|_| "Could not refresh Google sign-in. Check your connection and try again.".to_string())?;
+        .map_err(|_| {
+            "Could not refresh Google sign-in. Check your connection and try again.".to_string()
+        })?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -634,7 +710,9 @@ fn save_google_oauth_config(app: AppHandle, setup: GoogleOAuthSetup) -> Result<A
         .and_then(|entry| entry.get_password().map_err(|_| String::new()))
         .is_ok();
     if tokens_exist {
-        return Err("Disconnect Google before changing the OAuth client or Cloud project.".to_string());
+        return Err(
+            "Disconnect Google before changing the OAuth client or Cloud project.".to_string(),
+        );
     }
     let mut app_config = read_config(&app)?;
     app_config.google_oauth = config;
@@ -662,17 +740,27 @@ async fn connect_google_oauth(app: AppHandle) -> Result<AppState, String> {
     let redirect_uri = format!("http://127.0.0.1:{port}");
     let state = random_state();
     let (verifier, challenge) = pkce_pair();
-    let authorization_url = google_authorization_url(&client_id, &redirect_uri, &state, &challenge)?;
+    let authorization_url =
+        google_authorization_url(&client_id, &redirect_uri, &state, &challenge)?;
 
     app.opener()
         .open_url(authorization_url.as_str(), None::<&str>)
-        .map_err(|_| "Could not open your default browser. Choose a default browser in Windows Settings and try again.".to_string())?;
+        .map_err(|_| "Could not open your default browser. Choose a default browser in your system settings and try again.".to_string())?;
 
     let callback_state = state.clone();
-    let callback = tauri::async_runtime::spawn_blocking(move || receive_oauth_callback(listener, &callback_state, port))
-        .await
-        .map_err(|_| "Google sign-in stopped unexpectedly. Try again.".to_string())??;
-    let tokens = exchange_google_code(&http_client()?, &client_id, &callback, &redirect_uri, &verifier).await?;
+    let callback = tauri::async_runtime::spawn_blocking(move || {
+        receive_oauth_callback(listener, &callback_state, port)
+    })
+    .await
+    .map_err(|_| "Google sign-in stopped unexpectedly. Try again.".to_string())??;
+    let tokens = exchange_google_code(
+        &http_client()?,
+        &client_id,
+        &callback,
+        &redirect_uri,
+        &verifier,
+    )
+    .await?;
     if tokens.refresh_token.as_deref().map_or(true, str::is_empty) {
         return Err("Google did not issue a refresh token. Disconnect any existing Gemini consent for this app in your Google Account, then sign in again.".to_string());
     }
@@ -686,30 +774,42 @@ async fn disconnect_google_oauth() -> Result<(), String> {
     let serialized = match entry.get_password() {
         Ok(serialized) => serialized,
         Err(keyring::Error::NoEntry) => return Ok(()),
-        Err(_) => return Err("Google sign-in data could not be read from Windows Credential Manager.".to_string()),
+        Err(_) => {
+            return Err(
+                "Google sign-in data could not be read from the system keyring.".to_string(),
+            )
+        }
     };
     let tokens: GoogleOAuthTokens = match serde_json::from_str(&serialized) {
         Ok(tokens) => tokens,
         Err(_) => {
             entry
                 .delete_credential()
-                .map_err(|_| "Saved Google sign-in data is invalid and could not be removed from Windows Credential Manager.".to_string())?;
-            return Err("Invalid local Google sign-in data was removed. Revoke Bluegate in your Google Account if it still appears there, then sign in again.".to_string());
+                .map_err(|_| "Saved Google sign-in data is invalid and could not be removed from the system keyring.".to_string())?;
+            return Err("Invalid local Google sign-in data was removed. Revoke xBluegate in your Google Account if it still appears there, then sign in again.".to_string());
         }
     };
-    let token = tokens.refresh_token.as_deref().unwrap_or(&tokens.access_token);
+    let token = tokens
+        .refresh_token
+        .as_deref()
+        .unwrap_or(&tokens.access_token);
     let response = http_client()?
         .post("https://oauth2.googleapis.com/revoke")
         .form(&[("token", token)])
         .send()
         .await
-        .map_err(|_| "Could not reach Google to revoke access. Your sign-in remains saved; try again.".to_string())?;
+        .map_err(|_| {
+            "Could not reach Google to revoke access. Your sign-in remains saved; try again."
+                .to_string()
+        })?;
     if !response.status().is_success() {
-        return Err("Google could not revoke access. Your sign-in remains saved; try again.".to_string());
+        return Err(
+            "Google could not revoke access. Your sign-in remains saved; try again.".to_string(),
+        );
     }
     entry
         .delete_credential()
-        .map_err(|_| "Google access was revoked, but local sign-in data could not be removed from Windows Credential Manager.".to_string())
+        .map_err(|_| "Google access was revoked, but local sign-in data could not be removed from the system keyring.".to_string())
 }
 
 #[tauri::command]
@@ -717,7 +817,9 @@ fn open_google_setup_page(app: AppHandle, page: String) -> Result<(), String> {
     let url = match page.as_str() {
         "clients" => "https://console.developers.google.com/auth/clients",
         "audience" => "https://console.developers.google.com/auth/audience",
-        "api" => "https://console.developers.google.com/apis/library/generativelanguage.googleapis.com",
+        "api" => {
+            "https://console.developers.google.com/apis/library/generativelanguage.googleapis.com"
+        }
         "guide" => "https://aistudio.google.com/docs/oauth",
         _ => return Err("Unknown Google setup page.".to_string()),
     };
@@ -744,7 +846,7 @@ fn add_provider(app: AppHandle, provider: NewProvider) -> Result<AppState, Strin
         let key = provider.api_key.as_deref().unwrap_or("").trim();
         credential_entry(&id)?
             .set_password(key)
-            .map_err(|_| "The API key could not be saved to Windows Credential Manager.")?;
+            .map_err(|_| "The API key could not be saved to the system keyring.")?;
     }
     config.providers.push(ProviderRecord {
         id: id.clone(),
@@ -762,12 +864,17 @@ fn add_provider(app: AppHandle, provider: NewProvider) -> Result<AppState, Strin
     }
     if let Err(error) = write_config(&app, &config) {
         if provider.kind.is_hosted() && !provider.google_oauth {
-            if credential_entry(&id).and_then(|entry| {
-                entry
-                    .delete_credential()
-                    .map_err(|_| "credential cleanup failed".to_string())
-            }).is_err() {
-                return Err(format!("{error} The newly saved key could not be removed from Windows Credential Manager."));
+            if credential_entry(&id)
+                .and_then(|entry| {
+                    entry
+                        .delete_credential()
+                        .map_err(|_| "credential cleanup failed".to_string())
+                })
+                .is_err()
+            {
+                return Err(format!(
+                    "{error} The newly saved key could not be removed from the system keyring."
+                ));
             }
         }
         return Err(error);
@@ -796,7 +903,9 @@ fn remove_provider(app: AppHandle, provider_id: String) -> Result<AppState, Stri
         }
     }
     let original_len = config.providers.len();
-    config.providers.retain(|provider| provider.id != provider_id);
+    config
+        .providers
+        .retain(|provider| provider.id != provider_id);
     if config.providers.len() == original_len {
         return Err("Provider not found.".to_string());
     }
@@ -816,7 +925,11 @@ fn remove_provider(app: AppHandle, provider_id: String) -> Result<AppState, Stri
 #[tauri::command]
 fn set_active_provider(app: AppHandle, provider_id: String) -> Result<AppState, String> {
     let mut config = read_config(&app)?;
-    if !config.providers.iter().any(|provider| provider.id == provider_id) {
+    if !config
+        .providers
+        .iter()
+        .any(|provider| provider.id == provider_id)
+    {
         return Err("Provider not found.".to_string());
     }
     config.active_provider_id = Some(provider_id);
@@ -859,7 +972,12 @@ async fn request_connection(app: &AppHandle, provider_id: &str) -> Result<(), St
         ProviderKind::Openai | ProviderKind::Anthropic | ProviderKind::Google => "models",
         ProviderKind::Ollama => "api/tags",
     };
-    let request = authenticated_request(&config, &provider, http_client()?.get(endpoint(&provider, path)?)).await?;
+    let request = authenticated_request(
+        &config,
+        &provider,
+        http_client()?.get(endpoint(&provider, path)?),
+    )
+    .await?;
     let response = request
         .send()
         .await
@@ -879,7 +997,10 @@ async fn test_provider(app: AppHandle, provider_id: String) -> Result<String, St
     Ok("Connection verified.".to_string())
 }
 
-fn build_chat_payload(provider: &ProviderRecord, messages: &[ChatMessage]) -> Result<(Url, Value), String> {
+fn build_chat_payload(
+    provider: &ProviderRecord,
+    messages: &[ChatMessage],
+) -> Result<(Url, Value), String> {
     let (path, body) = match provider.kind {
         ProviderKind::Openai => {
             let messages: Vec<Value> = messages
@@ -903,7 +1024,8 @@ fn build_chat_payload(provider: &ProviderRecord, messages: &[ChatMessage]) -> Re
                 .filter(|message| message.role != "system")
                 .map(|message| json!({"role": message.role, "content": message.content}))
                 .collect();
-            let mut body = json!({"model": provider.model, "max_tokens": 2048, "messages": messages});
+            let mut body =
+                json!({"model": provider.model, "max_tokens": 2048, "messages": messages});
             if !system.is_empty() {
                 body["system"] = json!(system);
             }
@@ -920,7 +1042,11 @@ fn build_chat_payload(provider: &ProviderRecord, messages: &[ChatMessage]) -> Re
                 .iter()
                 .filter(|message| message.role != "system")
                 .map(|message| {
-                    let role = if message.role == "assistant" { "model" } else { "user" };
+                    let role = if message.role == "assistant" {
+                        "model"
+                    } else {
+                        "user"
+                    };
                     json!({"role": role, "parts": [{"text": message.content}]})
                 })
                 .collect();
@@ -944,12 +1070,21 @@ fn build_chat_payload(provider: &ProviderRecord, messages: &[ChatMessage]) -> Re
     Ok((endpoint(provider, &path)?, body))
 }
 
-async fn chat_with_provider(app_config: &AppConfig, provider: &ProviderRecord, messages: &[ChatMessage]) -> Result<String, String> {
-    if messages.is_empty() || messages.iter().any(|message| !matches!(message.role.as_str(), "system" | "user" | "assistant")) {
+async fn chat_with_provider(
+    app_config: &AppConfig,
+    provider: &ProviderRecord,
+    messages: &[ChatMessage],
+) -> Result<String, String> {
+    if messages.is_empty()
+        || messages
+            .iter()
+            .any(|message| !matches!(message.role.as_str(), "system" | "user" | "assistant"))
+    {
         return Err("The conversation contains an unsupported message.".to_string());
     }
     let (url, body) = build_chat_payload(provider, messages)?;
-    let request = authenticated_request(app_config, provider, http_client()?.post(url).json(&body)).await?;
+    let request =
+        authenticated_request(app_config, provider, http_client()?.post(url).json(&body)).await?;
     let response = request
         .send()
         .await
@@ -976,7 +1111,11 @@ async fn chat_with_provider(app_config: &AppConfig, provider: &ProviderRecord, m
 }
 
 #[tauri::command]
-async fn send_chat(app: AppHandle, provider_id: String, messages: Vec<ChatMessage>) -> Result<String, String> {
+async fn send_chat(
+    app: AppHandle,
+    provider_id: String,
+    messages: Vec<ChatMessage>,
+) -> Result<String, String> {
     let config = read_config(&app)?;
     let provider = config
         .providers
@@ -990,6 +1129,10 @@ async fn send_chat(app: AppHandle, provider_id: String, messages: Vec<ChatMessag
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            system_metrics::run_system_monitor(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             add_provider,
@@ -1003,7 +1146,7 @@ fn main() {
             open_google_setup_page
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Bluegate");
+        .expect("error while running xBluegate");
 }
 
 #[cfg(test)]
@@ -1025,7 +1168,10 @@ mod tests {
     fn hosted_providers_require_an_api_key() {
         let mut provider = sample_provider(ProviderKind::Openai);
         provider.api_key = None;
-        assert_eq!(validate_new_provider(&provider), Err("An API key is required for this provider."));
+        assert_eq!(
+            validate_new_provider(&provider),
+            Err("An API key is required for this provider.")
+        );
     }
 
     #[test]
@@ -1085,7 +1231,10 @@ mod tests {
     fn oauth_is_only_available_for_google() {
         let mut provider = sample_provider(ProviderKind::Openai);
         provider.google_oauth = true;
-        assert_eq!(validate_new_provider(&provider), Err("Google OAuth can only be used with Google AI Studio."));
+        assert_eq!(
+            validate_new_provider(&provider),
+            Err("Google OAuth can only be used with Google AI Studio.")
+        );
     }
 
     #[test]
@@ -1136,7 +1285,10 @@ mod tests {
             base_url: Some("https://example.test/v1".into()),
             google_oauth: false,
         };
-        assert_eq!(endpoint(&provider, "models").unwrap().as_str(), "https://example.test/v1/models");
+        assert_eq!(
+            endpoint(&provider, "models").unwrap().as_str(),
+            "https://example.test/v1/models"
+        );
     }
 
     #[test]
@@ -1179,7 +1331,10 @@ mod tests {
         assert!(verifier.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
         }));
-        assert_eq!(challenge, URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())));
+        assert_eq!(
+            challenge,
+            URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+        );
     }
 
     #[test]
@@ -1193,17 +1348,29 @@ mod tests {
         .unwrap();
         let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
         assert_eq!(url.host_str(), Some("accounts.google.com"));
-        assert_eq!(query.get("redirect_uri").map(String::as_str), Some("http://127.0.0.1:43129"));
-        assert_eq!(query.get("code_challenge_method").map(String::as_str), Some("S256"));
+        assert_eq!(
+            query.get("redirect_uri").map(String::as_str),
+            Some("http://127.0.0.1:43129")
+        );
+        assert_eq!(
+            query.get("code_challenge_method").map(String::as_str),
+            Some("S256")
+        );
         assert_eq!(query.get("state").map(String::as_str), Some("random-state"));
-        assert!(query.get("scope").is_some_and(|scope| scope.contains("generative-language.retriever")));
+        assert!(query
+            .get("scope")
+            .is_some_and(|scope| scope.contains("generative-language.retriever")));
         assert!(!query.contains_key("client_secret"));
     }
 
     #[test]
     fn loopback_callback_requires_matching_state() {
-        let request = "GET /?code=one-time-code&state=expected HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n\r\n";
-        assert_eq!(parse_oauth_callback_target(request, "expected", 1234), Ok("one-time-code".into()));
+        let request =
+            "GET /?code=one-time-code&state=expected HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n\r\n";
+        assert_eq!(
+            parse_oauth_callback_target(request, "expected", 1234),
+            Ok("one-time-code".into())
+        );
         assert!(parse_oauth_callback_target(request, "attacker-controlled", 1234).is_err());
         assert!(parse_oauth_callback_target(request, "expected", 5678).is_err());
     }
@@ -1211,14 +1378,16 @@ mod tests {
     #[test]
     fn oauth_callback_requires_the_exact_loopback_route_and_host() {
         let wrong_route = "GET /elsewhere?code=one-time-code&state=expected HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n\r\n";
-        let wrong_host = "GET /?code=one-time-code&state=expected HTTP/1.1\r\nHost: localhost:1234\r\n\r\n";
+        let wrong_host =
+            "GET /?code=one-time-code&state=expected HTTP/1.1\r\nHost: localhost:1234\r\n\r\n";
         assert!(parse_oauth_callback_target(wrong_route, "expected", 1234).is_err());
         assert!(parse_oauth_callback_target(wrong_host, "expected", 1234).is_err());
     }
 
     #[test]
     fn loopback_callback_surfaces_google_denial() {
-        let request = "GET /?error=access_denied&state=expected HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n\r\n";
+        let request =
+            "GET /?error=access_denied&state=expected HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n\r\n";
         assert_eq!(
             parse_oauth_callback_target(request, "expected", 1234),
             Err("Google sign-in was cancelled. Try again if you want to connect Gemini.".into())

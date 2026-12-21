@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { canConnectGoogleOAuth, createInitialState, syncAppState } from "./app-state.js";
+import { normalizeSystemUsage, sparklinePoints } from "./system-metrics-view.js";
 import "./style.css";
 
 const isTauri = Boolean(window.__TAURI_INTERNALS__);
 const state = createInitialState();
+const systemUsage = { current: null, history: [] };
 const labels = {
   openai: "OpenAI",
   anthropic: "Anthropic",
@@ -52,9 +55,9 @@ function render() {
   document.querySelector("#app").innerHTML = `
     <div class="shell">
       <aside class="sidebar">
-        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>bluegate</span><small>BETA</small></div>
-        <button class="nav-item selected">${icon.message}<span>Workspace</span><kbd>Ctrl 1</kbd></button>
-        <div class="section-label">YOUR MODELS<button class="mini-add" data-action="manage" aria-label="Add model">${icon.plus}</button></div>
+        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>xBluegate</span><small>2.0</small></div>
+        <button class="nav-item selected">${icon.message}<span>Chat</span></button>
+        <div class="section-label">MODELS<button class="mini-add" data-action="manage" aria-label="Add model">${icon.plus}</button></div>
         <div class="model-list">
           ${state.providers.map((provider) => `
             <button class="model-row ${provider.id === state.activeProviderId ? "active" : ""}" data-action="activate" data-id="${esc(provider.id)}">
@@ -65,13 +68,17 @@ function render() {
           ${state.providers.length ? "" : '<p class="no-models">Your connected models will show up here.</p>'}
         </div>
         <div class="sidebar-bottom">
-          <div class="privacy-card">${icon.shield}<span><b>Your keys stay private</b><small>Protected by Windows Credential Manager.</small></span></div>
+          <div class="privacy-card">${icon.shield}<span><b>Private by design</b><small>Your keys stay in your system keyring.</small></span></div>
           <button class="nav-item manage-nav" data-action="manage">${icon.settings}<span>Manage models</span>${icon.chevron}</button>
-          <div class="account"><div class="avatar">B</div><span><b>Bluegate</b><small>Personal workspace</small></span><i></i></div>
+          <div class="account"><div class="avatar">x</div><span><b>xBluegate</b><small>Version 2.0</small></span><i></i></div>
         </div>
       </aside>
       <main class="main">
-        <header class="topbar"><div class="breadcrumb"><span>Workspace</span>${icon.chevron}<b>Chat</b></div><div class="topbar-actions"><span class="private-tag">${icon.shield} Private session</span><button class="top-settings" data-action="manage" title="Manage models">${icon.settings}</button></div></header>
+        <header class="topbar"><div class="breadcrumb"><b>Chat</b></div><div class="topbar-actions"><span class="private-tag">${icon.shield} Private</span><button class="top-settings" data-action="manage" title="Manage models">${icon.settings}</button></div></header>
+        <section class="performance" aria-label="System usage">
+          <div class="performance-heading"><div><span>THIS DEVICE</span><h2>System usage</h2></div><small id="system-status">Waiting for system readings…</small></div>
+          <div class="system-metrics" id="system-metrics">${renderSystemMetrics()}</div>
+        </section>
         <section class="conversation">
           ${state.messages.length ? `<div class="messages">${state.messages.map(renderMessage).join("")}${state.busy ? '<div class="assistant-message"><div class="assistant-badge">' + icon.sparkle + '</div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div></div>' : ""}</div>` : renderWelcome(active)}
         </section>
@@ -92,14 +99,15 @@ function render() {
 
 function renderWelcome(active) {
   return `<div class="welcome">
-    <div class="welcome-mark">${icon.sparkle}<i></i><i></i><i></i></div>
-    <div class="eyebrow">${active ? "YOUR PRIVATE AI WORKSPACE" : "A MORE PERSONAL AI"}</div>
-    <h1>${active ? "What’s on your mind?" : "Meet your AI, on your terms."}</h1>
-    <p>${active ? `Chat with <b>${esc(active.name)}</b> — your conversation stays right here.` : "Bring the models you trust. Keep your keys and conversations under your control."}</p>
+    <div class="welcome-mark">${icon.sparkle}</div>
+    <div class="eyebrow">YOUR WORKSPACE</div>
+    <h1>${active ? "What can I help with?" : "A clearer space to think."}</h1>
+    <p>${active ? `Start a conversation with <b>${esc(active.name)}</b>.` : "Add a model to start chatting. Your keys stay on this device."}</p>
+    <div class="prompt-heading"><span>TRY ASKING</span><b>Start with a suggestion</b></div>
     <div class="prompts">
-      <button data-prompt="Help me brainstorm ideas for a side project"><span class="prompt-icon lavender">✦</span><span><b>Brainstorm ideas</b><small>Start with a blank page</small></span>${icon.chevron}</button>
-      <button data-prompt="Explain a tricky concept in simple terms"><span class="prompt-icon blue">⌘</span><span><b>Learn something new</b><small>Make the complex feel simple</small></span>${icon.chevron}</button>
-      <button data-prompt="Help me write a clear, thoughtful email"><span class="prompt-icon peach">✎</span><span><b>Write with confidence</b><small>Get a first draft going</small></span>${icon.chevron}</button>
+      <button data-prompt="Help me brainstorm ideas for a side project"><span class="prompt-icon lavender">01</span><span><b>Brainstorm ideas</b><small>Start with a blank page</small></span>${icon.chevron}</button>
+      <button data-prompt="Explain a tricky concept in simple terms"><span class="prompt-icon blue">02</span><span><b>Learn something new</b><small>Make the complex feel simple</small></span>${icon.chevron}</button>
+      <button data-prompt="Help me write a clear, thoughtful email"><span class="prompt-icon peach">03</span><span><b>Write with confidence</b><small>Get a first draft going</small></span>${icon.chevron}</button>
     </div>
   </div>`;
 }
@@ -108,9 +116,50 @@ function renderMessage(message) {
   const assistant = message.role === "assistant";
   return `<article class="${assistant ? "assistant-message" : "user-message"}">
     ${assistant ? `<div class="assistant-badge">${icon.sparkle}</div>` : ""}
-    <div class="message-body"><div class="message-by">${assistant ? "Bluegate assistant" : "You"}${assistant && message.model ? `<small>${esc(message.model)}</small>` : ""}</div>
+    <div class="message-body"><div class="message-by">${assistant ? "xBluegate" : "You"}${assistant && message.model ? `<small>${esc(message.model)}</small>` : ""}</div>
     <div class="message-text">${esc(message.content).replace(/\n/g, "<br>")}</div>${message.failed ? '<small class="failed-message">Not sent · try again</small>' : ""}</div>
   </article>`;
+}
+
+function renderSystemMetrics() {
+  const unavailable = !isTauri ? "Open the desktop app for live readings." : "Waiting for a reading…";
+  const npuName = systemUsage.current?.npuName;
+  const metrics = [
+    { key: "cpuPercent", label: "CPU", detail: systemUsage.current?.cpuName ?? (isTauri ? "CPU model not reported." : unavailable) },
+    { key: "gpuPercent", label: "GPU", detail: systemUsage.current?.gpuName ?? systemUsage.current?.gpuStatus ?? unavailable },
+    { key: "npuPercent", label: "NPU", detail: npuName ? `${npuName} · ${systemUsage.current.npuStatus}` : systemUsage.current?.npuStatus ?? unavailable },
+    { key: "memoryPercent", label: "Memory", detail: memoryDetails() },
+  ];
+  return metrics.map(({ key, label, detail }) => {
+    const value = systemUsage.current?.[key];
+    const points = sparklinePoints(systemUsage.history.map((sample) => sample[key]));
+    return `<article class="metric-card metric-${key}">
+      <div class="metric-top"><span>${label}</span><b>${value == null ? "—" : `${Math.round(value)}%`}</b></div>
+      <svg class="metric-chart" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="${label} usage history">
+        <path class="metric-grid" d="M0 23H100"></path>
+        ${points ? `<polyline class="metric-line" points="${points}"></polyline>` : ""}
+      </svg>
+      <small title="${esc(detail)}">${esc(detail)}</small>
+    </article>`;
+  }).join("");
+}
+
+function memoryDetails() {
+  const current = systemUsage.current;
+  if (!current || current.memoryUsedBytes == null || current.memoryTotalBytes == null) return "Memory in use";
+  const gigabytes = (bytes) => `${(bytes / 1_073_741_824).toFixed(1)} GB`;
+  const usage = `${gigabytes(current.memoryUsedBytes)} of ${gigabytes(current.memoryTotalBytes)}`;
+  return current.memoryName ? `${current.memoryName} · ${usage}` : usage;
+}
+
+function updateSystemUsage(payload) {
+  systemUsage.current = normalizeSystemUsage(payload);
+  systemUsage.history.push(systemUsage.current);
+  if (systemUsage.history.length > 30) systemUsage.history.shift();
+  const metrics = document.querySelector("#system-metrics");
+  if (metrics) metrics.innerHTML = renderSystemMetrics();
+  const status = document.querySelector("#system-status");
+  if (status) status.textContent = `Live · updates every 2 seconds`;
 }
 
 function manageModal() {
@@ -119,8 +168,8 @@ function manageModal() {
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
         <button class="close-modal" data-action="close" aria-label="Close">×</button>
         <div class="eyebrow">MODEL CONNECTIONS</div>
-        <h2 id="modal-heading">Manage your models</h2>
-        <p class="modal-intro">Connect a hosted provider with an API key, or use an Ollama model running on this PC.</p>
+        <h2 id="modal-heading">Manage models</h2>
+        <p class="modal-intro">Choose a provider and add its model details.</p>
         <form id="provider-form">
           <label>PROVIDER<select name="kind">
             <option value="openai" ${state.providerFormKind === "openai" ? "selected" : ""}>OpenAI</option><option value="anthropic" ${state.providerFormKind === "anthropic" ? "selected" : ""}>Anthropic</option><option value="google" ${state.providerFormKind === "google" ? "selected" : ""}>Google AI Studio</option><option value="ollama" ${state.providerFormKind === "ollama" ? "selected" : ""}>Ollama · local</option>
@@ -133,12 +182,12 @@ function manageModal() {
             <label class="api-key-label">API KEY<input name="apiKey" type="password" placeholder="Paste your API key" autocomplete="off"></label>
           </div>
           <section class="google-oauth-setup" hidden aria-label="Google OAuth setup">
-            <div class="oauth-heading"><span>${icon.shield}</span><div><b>Google account connection</b><small>Sign in securely in your system browser. Tokens stay in Windows Credential Manager.</small></div></div>
+            <div class="oauth-heading"><span>${icon.shield}</span><div><b>Google account connection</b><small>Sign in securely in your system browser. Tokens stay in your system keyring.</small></div></div>
             <div class="oauth-fields">
               <label>DESKTOP OAUTH CLIENT ID<input name="googleClientId" maxlength="256" value="${esc(state.googleOAuthClientId ?? "")}" placeholder="123…apps.googleusercontent.com" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
               <label>GOOGLE CLOUD PROJECT ID<input name="googleProjectId" maxlength="30" value="${esc(state.googleOAuthProjectId ?? "")}" placeholder="my-gemini-project" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
             </div>
-            <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Windows Credential Manager is unavailable. Check your Windows account and Credential Manager before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
+            <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Your system keyring is unavailable. Unlock or configure your desktop keyring before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
             <div class="oauth-actions">
               <button class="secondary-button" type="button" data-action="save-google-oauth" ${state.googleOAuthConnected ? "disabled" : ""}>Save setup</button>
               <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${canConnectGoogleOAuth(state) ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
@@ -149,7 +198,7 @@ function manageModal() {
               <div><button type="button" data-google-page="clients">OAuth clients</button><button type="button" data-google-page="audience">Test users</button><button type="button" data-google-page="api">Enable Gemini API</button><button type="button" data-google-page="guide">OAuth guide</button></div>
             </div>
           </section>
-          <p class="security-note">${icon.shield}<span id="security-copy">Your key is stored in Windows Credential Manager and won’t be shown again.</span></p>
+          <p class="security-note">${icon.shield}<span id="security-copy">Your key is stored in your system keyring and won’t be shown again.</span></p>
           <button class="primary-button" type="submit">${state.googleOAuthConnected ? "Add Gemini model" : "Add model"} ${icon.chevron}</button>
         </form>
         ${state.providers.length ? `<div class="connected-title">CONNECTED MODELS</div><div class="connected-list">${state.providers.map((provider) => `
@@ -230,10 +279,10 @@ function updateProviderForm(kind, authMode = "api_key") {
   key.required = !local && !googleOAuth;
   base.placeholder = local ? "http://127.0.0.1:11434" : "Default provider endpoint";
   document.querySelector("#security-copy").textContent = googleOAuth
-    ? "OAuth access and refresh tokens are protected by Windows Credential Manager."
+    ? "OAuth access and refresh tokens are protected by your system keyring."
     : local
     ? "Connects to your configured Ollama endpoint. No API key is needed."
-    : "Your key is stored in Windows Credential Manager and won’t be shown again.";
+    : "Your key is stored in your system keyring and won’t be shown again.";
   document.querySelector(".security-note").hidden = googleOAuth;
   document.querySelector("#provider-form > .primary-button").hidden = googleOAuth;
 }
@@ -344,7 +393,7 @@ async function connectGoogleOAuth() {
 }
 
 async function disconnectGoogleOAuth() {
-  if (!window.confirm("Revoke Gemini access and remove its saved sign-in tokens from Windows Credential Manager?")) return;
+  if (!window.confirm("Revoke Gemini access and remove its saved sign-in tokens from your system keyring?")) return;
   try {
     await invoke("disconnect_google_oauth");
     sync(await invoke("get_state"));
@@ -448,6 +497,7 @@ async function start() {
     return;
   }
   try {
+    await listen("system-usage", (event) => updateSystemUsage(event.payload));
     sync(await invoke("get_state"));
     render();
   } catch (error) { notify(error); }
