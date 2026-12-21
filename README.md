@@ -57,7 +57,7 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
-The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers, a macOS DMG, and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
+The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers, macOS DMGs for Apple Silicon and Intel, and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
 
 The macOS DMG is unsigned and not notarized by default; distribution without Gatekeeper warnings requires Apple Developer signing and notarization credentials.
 
