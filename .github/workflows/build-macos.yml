@@ -1,0 +1,42 @@
+name: Build macOS app
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-macos.yml"
+      - ".github/workflows/release.yml"
+      - "index.html"
+      - "package*.json"
+      - "src/**"
+      - "src-tauri/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build macOS disk image
+        run: npm run tauri build -- --bundles dmg
+
+      - name: Upload macOS disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueGate-macOS
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          compression-level: 0

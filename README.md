@@ -1,20 +1,21 @@
-# Bluegate
+# BlueGate
 
-BlueGate is a Windows and Linux desktop AI workspace built with a lightweight Tauri shell and a web interface. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
+BlueGate is a Windows, macOS, and Linux desktop AI workspace built with a lightweight Tauri shell and a web interface. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
 
 ## Requirements
 
 - Node.js 20+
 - Rust stable
 - **Windows:** Windows 10 or later, Visual Studio Build Tools with **Desktop development with C++**, and WebView2 Runtime
+- **macOS:** Xcode Command Line Tools
 - **Linux:** a Debian/Ubuntu-based desktop with WebKitGTK 4.1 and a Secret Service keyring such as GNOME Keyring or KWallet
 - For local models: [Ollama](https://ollama.com/download) and a pulled model
 
 ## Run in development
 
-Install Rust from [rustup.rs](https://rustup.rs/), Node.js, and the Visual Studio C++ build tools. Then, from the project folder:
+Install Rust from [rustup.rs](https://rustup.rs/) and Node.js. Install the native build tools for your platform (Visual Studio C++ build tools on Windows, Xcode Command Line Tools on macOS, or the Linux packages below), then from the project folder:
 
-```powershell
+```sh
 npm install
 npm run tauri dev
 ```
@@ -27,6 +28,12 @@ On Windows:
 ```powershell
 npm install
 npm run tauri build
+```
+
+On macOS, install Xcode Command Line Tools and build a DMG:
+```sh
+npm ci
+npm run tauri build -- --bundles dmg
 ```
 
 On Ubuntu, install Tauri's native build dependencies, then build Linux packages:
@@ -50,11 +57,13 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
-The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
+The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers, a macOS DMG, and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
+
+The macOS DMG is unsigned and not notarized by default; distribution without Gatekeeper warnings requires Apple Developer signing and notarization credentials.
 
 ## Connect a model
 
-Open **Manage models**, select a provider, choose a model, and add a display name. Hosted providers require an API key from the provider. BlueGate stores each key in the system keyring (Windows Credential Manager on Windows and Secret Service on Linux); the settings file contains provider name, model, and optional endpoint only. Keys are not returned to the frontend after storage. Remove a provider to delete its saved credential.
+Open **Manage models**, select a provider, choose a model, and add a display name. Hosted providers require an API key from the provider. BlueGate stores each key in the system keyring (Windows Credential Manager, macOS Keychain, or Linux Secret Service); the settings file contains provider name, model, and optional endpoint only. Keys are not returned to the frontend after storage. Remove a provider to delete its saved credential.
 
 ### Sign in with Google for Gemini
 
@@ -82,7 +91,7 @@ Add an Ollama connection using the model you pulled. The default local endpoint 
 
 ## Privacy notes
 
-- API keys and Google OAuth access/refresh tokens are stored in the operating system's keyring backend (Windows Credential Manager or Linux Secret Service). Client ID and project ID are non-secret settings stored in the app settings file.
+- API keys and Google OAuth access/refresh tokens are stored in the operating system's keyring backend (Windows Credential Manager, macOS Keychain, or Linux Secret Service). Client ID and project ID are non-secret settings stored in the app settings file.
 - Provider settings store metadata only; conversation history is held in memory for the current app session.
 - Hosted model requests go directly from the desktop backend to the selected provider. Ollama requests go to the configured endpoint.
 

@@ -20,6 +20,8 @@ jobs:
             bundles: msi,nsis
           - platform: ubuntu-22.04
             bundles: appimage,deb
+          - platform: macos-latest
+            bundles: dmg
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -51,6 +53,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: BlueGate ${{ github.ref_name }}
-          releaseBody: Download the installer for your operating system from the release assets.
+          releaseBody: Download the installer for Windows, macOS, or Linux from the release assets.
           releaseDraft: true
           args: --bundles ${{ matrix.bundles }}

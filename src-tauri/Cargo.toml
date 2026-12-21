@@ -1,7 +1,7 @@
 [package]
 name = "bluegate"
 version = "0.1.0"
-description = "A private AI workspace for Windows and Linux"
+description = "A private AI workspace"
 authors = ["Bluegate"]
 edition = "2021"
 
@@ -21,6 +21,9 @@ uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["linux-native-sync-persistent"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
