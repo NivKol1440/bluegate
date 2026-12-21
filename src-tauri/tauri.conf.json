@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Bluegate",
+  "productName": "BlueGate",
   "version": "0.1.0",
   "identifier": "com.bluegate.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Bluegate",
+        "title": "BlueGate",
         "width": 1280,
         "height": 820,
         "minWidth": 980,
@@ -34,7 +34,16 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "A private AI workspace for Windows",
-    "category": "Productivity"
+    "shortDescription": "A private AI workspace for Windows and Linux",
+    "category": "Productivity",
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer-header.bmp",
+        "sidebarImage": "icons/installer-sidebar.bmp",
+        "startMenuFolder": "BlueGate"
+      }
+    }
   }
 }

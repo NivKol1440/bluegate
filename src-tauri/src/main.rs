@@ -164,12 +164,12 @@ fn write_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
 }
 
 fn credential_entry(provider_id: &str) -> Result<Entry, String> {
-    Entry::new(KEYRING_SERVICE, provider_id).map_err(|_| "Windows credential storage is unavailable.".to_string())
+    Entry::new(KEYRING_SERVICE, provider_id).map_err(|_| "System keyring is unavailable.".to_string())
 }
 
 fn google_oauth_entry() -> Result<Entry, String> {
     Entry::new(KEYRING_SERVICE, GOOGLE_OAUTH_ACCOUNT)
-        .map_err(|_| "Windows credential storage is unavailable.".to_string())
+        .map_err(|_| "System keyring is unavailable.".to_string())
 }
 
 fn public_state(config: AppConfig) -> AppState {
@@ -565,7 +565,7 @@ fn read_google_tokens() -> Result<GoogleOAuthTokens, String> {
         Err(keyring::Error::NoEntry) => {
             return Err("Gemini is not signed in. Choose Sign in with Google in Manage models.".to_string())
         }
-        Err(_) => return Err("Google sign-in data could not be read from Windows Credential Manager.".to_string()),
+        Err(_) => return Err("Google sign-in data could not be read from the system keyring.".to_string()),
     };
     let tokens: GoogleOAuthTokens = serde_json::from_str(&serialized)
         .map_err(|_| "Saved Google sign-in data is invalid. Disconnect Google and sign in again.".to_string())?;
@@ -580,7 +580,7 @@ fn save_google_tokens(tokens: &GoogleOAuthTokens) -> Result<(), String> {
         serde_json::to_string(tokens).map_err(|_| "Google sign-in data could not be saved.".to_string())?;
     google_oauth_entry()?
         .set_password(&serialized)
-        .map_err(|_| "Google sign-in data could not be saved to Windows Credential Manager.".to_string())
+        .map_err(|_| "Google sign-in data could not be saved to the system keyring.".to_string())
 }
 
 async fn google_access_token(config: &GoogleOAuthConfig) -> Result<String, String> {
@@ -666,7 +666,7 @@ async fn connect_google_oauth(app: AppHandle) -> Result<AppState, String> {
 
     app.opener()
         .open_url(authorization_url.as_str(), None::<&str>)
-        .map_err(|_| "Could not open your default browser. Choose a default browser in Windows Settings and try again.".to_string())?;
+        .map_err(|_| "Could not open your default browser. Choose a default browser in your system settings and try again.".to_string())?;
 
     let callback_state = state.clone();
     let callback = tauri::async_runtime::spawn_blocking(move || receive_oauth_callback(listener, &callback_state, port))
@@ -686,14 +686,14 @@ async fn disconnect_google_oauth() -> Result<(), String> {
     let serialized = match entry.get_password() {
         Ok(serialized) => serialized,
         Err(keyring::Error::NoEntry) => return Ok(()),
-        Err(_) => return Err("Google sign-in data could not be read from Windows Credential Manager.".to_string()),
+        Err(_) => return Err("Google sign-in data could not be read from the system keyring.".to_string()),
     };
     let tokens: GoogleOAuthTokens = match serde_json::from_str(&serialized) {
         Ok(tokens) => tokens,
         Err(_) => {
             entry
                 .delete_credential()
-                .map_err(|_| "Saved Google sign-in data is invalid and could not be removed from Windows Credential Manager.".to_string())?;
+                .map_err(|_| "Saved Google sign-in data is invalid and could not be removed from the system keyring.".to_string())?;
             return Err("Invalid local Google sign-in data was removed. Revoke Bluegate in your Google Account if it still appears there, then sign in again.".to_string());
         }
     };
@@ -709,7 +709,7 @@ async fn disconnect_google_oauth() -> Result<(), String> {
     }
     entry
         .delete_credential()
-        .map_err(|_| "Google access was revoked, but local sign-in data could not be removed from Windows Credential Manager.".to_string())
+        .map_err(|_| "Google access was revoked, but local sign-in data could not be removed from the system keyring.".to_string())
 }
 
 #[tauri::command]
@@ -744,7 +744,7 @@ fn add_provider(app: AppHandle, provider: NewProvider) -> Result<AppState, Strin
         let key = provider.api_key.as_deref().unwrap_or("").trim();
         credential_entry(&id)?
             .set_password(key)
-            .map_err(|_| "The API key could not be saved to Windows Credential Manager.")?;
+            .map_err(|_| "The API key could not be saved to the system keyring.")?;
     }
     config.providers.push(ProviderRecord {
         id: id.clone(),
@@ -767,7 +767,7 @@ fn add_provider(app: AppHandle, provider: NewProvider) -> Result<AppState, Strin
                     .delete_credential()
                     .map_err(|_| "credential cleanup failed".to_string())
             }).is_err() {
-                return Err(format!("{error} The newly saved key could not be removed from Windows Credential Manager."));
+                return Err(format!("{error} The newly saved key could not be removed from the system keyring."));
             }
         }
         return Err(error);

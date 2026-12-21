@@ -1,14 +1,14 @@
 # Bluegate
 
-Bluegate is a Windows desktop AI workspace built with a lightweight Tauri shell and a web interface. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
+BlueGate is a Windows and Linux desktop AI workspace built with a lightweight Tauri shell and a web interface. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
 
 ## Requirements
 
-- Windows 10 or later
 - Node.js 20+
-- Rust stable and Visual Studio Build Tools with **Desktop development with C++**
-- WebView2 Runtime (included with current Windows 10/11 installations)
-- For local models: [Ollama for Windows](https://ollama.com/download) and a pulled model
+- Rust stable
+- **Windows:** Windows 10 or later, Visual Studio Build Tools with **Desktop development with C++**, and WebView2 Runtime
+- **Linux:** a Debian/Ubuntu-based desktop with WebKitGTK 4.1 and a Secret Service keyring such as GNOME Keyring or KWallet
+- For local models: [Ollama](https://ollama.com/download) and a pulled model
 
 ## Run in development
 
@@ -21,33 +21,44 @@ npm run tauri dev
 
 The first Rust build downloads Tauri and provider-client dependencies.
 
-## Build an installer
+## Build desktop installers
 
+On Windows:
 ```powershell
 npm install
 npm run tauri build
 ```
 
-Installers are written under `src-tauri/target/release/bundle/`.
-
-## Publish a Windows release on GitHub
-
-Update the app version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then commit the changes and push a version tag:
-
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
+On Ubuntu, install Tauri's native build dependencies, then build Linux packages:
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  build-essential curl file libayatana-appindicator3-dev libdbus-1-dev \
+  libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf librsvg2-dev wget xdg-utils
+npm ci
+npm run tauri build -- --bundles appimage,deb
 ```
 
-The **Release Windows app** GitHub Actions workflow builds the MSI and NSIS installers and uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
+Installers are written under `src-tauri/target/release/bundle/`.
+
+## Publish desktop releases on GitHub
+
+Set the same new version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then commit the changes and push a version tag:
+
+```powershell
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. Review the draft and publish it when ready. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
 
 ## Connect a model
 
-Open **Manage models**, select a provider, choose a model, and add a display name. Hosted providers require an API key from the provider. Bluegate stores each key in **Windows Credential Manager**; the settings file contains provider name, model, and optional endpoint only. Keys are not returned to the frontend after storage. Remove a provider to delete its saved credential.
+Open **Manage models**, select a provider, choose a model, and add a display name. Hosted providers require an API key from the provider. BlueGate stores each key in the system keyring (Windows Credential Manager on Windows and Secret Service on Linux); the settings file contains provider name, model, and optional endpoint only. Keys are not returned to the frontend after storage. Remove a provider to delete its saved credential.
 
 ### Sign in with Google for Gemini
 
-Google sign-in here **connects a Google account to Gemini**; it is not a Bluegate account login. OAuth uses Google's system-browser consent flow, a loopback callback, one-time `state` validation, and PKCE. The OAuth access and refresh tokens are stored in Windows Credential Manager. OAuth client ID and Cloud project ID are configuration metadata; no OAuth client secret is embedded or required for this desktop flow. Existing Google AI Studio API-key connections continue to work as an alternative.
+Google sign-in here **connects a Google account to Gemini**; it is not a BlueGate account login. OAuth uses Google's system-browser consent flow, a loopback callback, one-time `state` validation, and PKCE. The OAuth access and refresh tokens are stored in the system keyring. OAuth client ID and Cloud project ID are configuration metadata; no OAuth client secret is embedded or required for this desktop flow. Existing Google AI Studio API-key connections continue to work as an alternative.
 
 Google OAuth requires a one-time setup in a Google Cloud project that you control:
 
@@ -71,7 +82,7 @@ Add an Ollama connection using the model you pulled. The default local endpoint 
 
 ## Privacy notes
 
-- API keys and Google OAuth access/refresh tokens are stored in the signed-in Windows user's Credential Manager vault through the Windows-native keyring backend. Client ID and project ID are non-secret settings stored in the app settings file.
+- API keys and Google OAuth access/refresh tokens are stored in the operating system's keyring backend (Windows Credential Manager or Linux Secret Service). Client ID and project ID are non-secret settings stored in the app settings file.
 - Provider settings store metadata only; conversation history is held in memory for the current app session.
 - Hosted model requests go directly from the desktop backend to the selected provider. Ollama requests go to the configured endpoint.
 

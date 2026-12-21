@@ -1,4 +1,4 @@
-name: Release Windows app
+name: Release desktop apps
 
 on:
   push:
@@ -10,10 +10,27 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            bundles: msi,nsis
+          - platform: ubuntu-22.04
+            bundles: appimage,deb
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl file libayatana-appindicator3-dev libdbus-1-dev \
+            libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf librsvg2-dev wget xdg-utils
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -27,13 +44,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and attach Windows installers
+      - name: Build and attach desktop installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Bluegate ${{ github.ref_name }}
-          releaseBody: Download the Windows installer that matches your system.
+          releaseName: BlueGate ${{ github.ref_name }}
+          releaseBody: Download the installer for your operating system from the release assets.
           releaseDraft: true
-          args: --bundles msi,nsis
+          args: --bundles ${{ matrix.bundles }}

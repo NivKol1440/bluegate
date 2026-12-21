@@ -52,7 +52,7 @@ function render() {
   document.querySelector("#app").innerHTML = `
     <div class="shell">
       <aside class="sidebar">
-        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>bluegate</span><small>BETA</small></div>
+        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>BlueGate</span><small>STUDIO</small></div>
         <button class="nav-item selected">${icon.message}<span>Workspace</span><kbd>Ctrl 1</kbd></button>
         <div class="section-label">YOUR MODELS<button class="mini-add" data-action="manage" aria-label="Add model">${icon.plus}</button></div>
         <div class="model-list">
@@ -65,9 +65,9 @@ function render() {
           ${state.providers.length ? "" : '<p class="no-models">Your connected models will show up here.</p>'}
         </div>
         <div class="sidebar-bottom">
-          <div class="privacy-card">${icon.shield}<span><b>Your keys stay private</b><small>Protected by Windows Credential Manager.</small></span></div>
+          <div class="privacy-card">${icon.shield}<span><b>Your keys stay private</b><small>Protected by your system keyring.</small></span></div>
           <button class="nav-item manage-nav" data-action="manage">${icon.settings}<span>Manage models</span>${icon.chevron}</button>
-          <div class="account"><div class="avatar">B</div><span><b>Bluegate</b><small>Personal workspace</small></span><i></i></div>
+          <div class="account"><div class="avatar">B</div><span><b>BlueGate</b><small>Personal workspace</small></span><i></i></div>
         </div>
       </aside>
       <main class="main">
@@ -92,14 +92,24 @@ function render() {
 
 function renderWelcome(active) {
   return `<div class="welcome">
-    <div class="welcome-mark">${icon.sparkle}<i></i><i></i><i></i></div>
-    <div class="eyebrow">${active ? "YOUR PRIVATE AI WORKSPACE" : "A MORE PERSONAL AI"}</div>
-    <h1>${active ? "What’s on your mind?" : "Meet your AI, on your terms."}</h1>
-    <p>${active ? `Chat with <b>${esc(active.name)}</b> — your conversation stays right here.` : "Bring the models you trust. Keep your keys and conversations under your control."}</p>
+    <div class="welcome-topline"><div class="eyebrow">${active ? "YOUR PRIVATE AI WORKSPACE" : "A MORE PERSONAL AI"}</div><span class="availability"><i></i> READY WHEN YOU ARE</span></div>
+    <div class="welcome-hero">
+      <section class="welcome-copy">
+        <div class="welcome-mark">${icon.sparkle}<i></i><i></i><i></i></div>
+        <h1>${active ? "What’s on your<br>mind today?" : "AI that works<br>around <em>you.</em>"}</h1>
+        <p>${active ? `Chat with <b>${esc(active.name)}</b> — your conversation stays right here.` : "Bring the models you trust. Keep your keys and conversations under your control."}</p>
+        <div class="hero-meta"><span>01 — YOUR WORKSPACE</span><span>PRIVATE BY DESIGN</span></div>
+      </section>
+      <aside class="feature-card">
+        <div class="feature-art"><div class="feature-orbit orbit-one"></div><div class="feature-orbit orbit-two"></div><div class="feature-emblem">${icon.sparkle}</div><span class="art-caption">BG / 001</span></div>
+        <div class="feature-copy"><span>MADE FOR YOUR IDEAS</span><h2>A little more<br>room to think.</h2><p>Your models, your keys, your own private space to create.</p></div>
+      </aside>
+    </div>
+    <div class="prompt-heading"><span>GET STARTED</span><b>Pick a place to begin</b><i></i><small>03 SUGGESTIONS</small></div>
     <div class="prompts">
-      <button data-prompt="Help me brainstorm ideas for a side project"><span class="prompt-icon lavender">✦</span><span><b>Brainstorm ideas</b><small>Start with a blank page</small></span>${icon.chevron}</button>
-      <button data-prompt="Explain a tricky concept in simple terms"><span class="prompt-icon blue">⌘</span><span><b>Learn something new</b><small>Make the complex feel simple</small></span>${icon.chevron}</button>
-      <button data-prompt="Help me write a clear, thoughtful email"><span class="prompt-icon peach">✎</span><span><b>Write with confidence</b><small>Get a first draft going</small></span>${icon.chevron}</button>
+      <button data-prompt="Help me brainstorm ideas for a side project"><span class="prompt-icon lavender">01</span><span><b>Brainstorm ideas</b><small>Start with a blank page</small></span>${icon.chevron}</button>
+      <button data-prompt="Explain a tricky concept in simple terms"><span class="prompt-icon blue">02</span><span><b>Learn something new</b><small>Make the complex feel simple</small></span>${icon.chevron}</button>
+      <button data-prompt="Help me write a clear, thoughtful email"><span class="prompt-icon peach">03</span><span><b>Write with confidence</b><small>Get a first draft going</small></span>${icon.chevron}</button>
     </div>
   </div>`;
 }
@@ -108,7 +118,7 @@ function renderMessage(message) {
   const assistant = message.role === "assistant";
   return `<article class="${assistant ? "assistant-message" : "user-message"}">
     ${assistant ? `<div class="assistant-badge">${icon.sparkle}</div>` : ""}
-    <div class="message-body"><div class="message-by">${assistant ? "Bluegate assistant" : "You"}${assistant && message.model ? `<small>${esc(message.model)}</small>` : ""}</div>
+    <div class="message-body"><div class="message-by">${assistant ? "BlueGate assistant" : "You"}${assistant && message.model ? `<small>${esc(message.model)}</small>` : ""}</div>
     <div class="message-text">${esc(message.content).replace(/\n/g, "<br>")}</div>${message.failed ? '<small class="failed-message">Not sent · try again</small>' : ""}</div>
   </article>`;
 }
@@ -133,12 +143,12 @@ function manageModal() {
             <label class="api-key-label">API KEY<input name="apiKey" type="password" placeholder="Paste your API key" autocomplete="off"></label>
           </div>
           <section class="google-oauth-setup" hidden aria-label="Google OAuth setup">
-            <div class="oauth-heading"><span>${icon.shield}</span><div><b>Google account connection</b><small>Sign in securely in your system browser. Tokens stay in Windows Credential Manager.</small></div></div>
+            <div class="oauth-heading"><span>${icon.shield}</span><div><b>Google account connection</b><small>Sign in securely in your system browser. Tokens stay in your system keyring.</small></div></div>
             <div class="oauth-fields">
               <label>DESKTOP OAUTH CLIENT ID<input name="googleClientId" maxlength="256" value="${esc(state.googleOAuthClientId ?? "")}" placeholder="123…apps.googleusercontent.com" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
               <label>GOOGLE CLOUD PROJECT ID<input name="googleProjectId" maxlength="30" value="${esc(state.googleOAuthProjectId ?? "")}" placeholder="my-gemini-project" autocomplete="off" ${state.googleOAuthConnected ? "disabled" : ""}></label>
             </div>
-            <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Windows Credential Manager is unavailable. Check your Windows account and Credential Manager before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
+            <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Your system keyring is unavailable. Unlock or configure your desktop keyring before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
             <div class="oauth-actions">
               <button class="secondary-button" type="button" data-action="save-google-oauth" ${state.googleOAuthConnected ? "disabled" : ""}>Save setup</button>
               <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${canConnectGoogleOAuth(state) ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
@@ -149,7 +159,7 @@ function manageModal() {
               <div><button type="button" data-google-page="clients">OAuth clients</button><button type="button" data-google-page="audience">Test users</button><button type="button" data-google-page="api">Enable Gemini API</button><button type="button" data-google-page="guide">OAuth guide</button></div>
             </div>
           </section>
-          <p class="security-note">${icon.shield}<span id="security-copy">Your key is stored in Windows Credential Manager and won’t be shown again.</span></p>
+          <p class="security-note">${icon.shield}<span id="security-copy">Your key is stored in your system keyring and won’t be shown again.</span></p>
           <button class="primary-button" type="submit">${state.googleOAuthConnected ? "Add Gemini model" : "Add model"} ${icon.chevron}</button>
         </form>
         ${state.providers.length ? `<div class="connected-title">CONNECTED MODELS</div><div class="connected-list">${state.providers.map((provider) => `
@@ -230,10 +240,10 @@ function updateProviderForm(kind, authMode = "api_key") {
   key.required = !local && !googleOAuth;
   base.placeholder = local ? "http://127.0.0.1:11434" : "Default provider endpoint";
   document.querySelector("#security-copy").textContent = googleOAuth
-    ? "OAuth access and refresh tokens are protected by Windows Credential Manager."
+    ? "OAuth access and refresh tokens are protected by your system keyring."
     : local
     ? "Connects to your configured Ollama endpoint. No API key is needed."
-    : "Your key is stored in Windows Credential Manager and won’t be shown again.";
+    : "Your key is stored in your system keyring and won’t be shown again.";
   document.querySelector(".security-note").hidden = googleOAuth;
   document.querySelector("#provider-form > .primary-button").hidden = googleOAuth;
 }
@@ -344,7 +354,7 @@ async function connectGoogleOAuth() {
 }
 
 async function disconnectGoogleOAuth() {
-  if (!window.confirm("Revoke Gemini access and remove its saved sign-in tokens from Windows Credential Manager?")) return;
+  if (!window.confirm("Revoke Gemini access and remove its saved sign-in tokens from your system keyring?")) return;
   try {
     await invoke("disconnect_google_oauth");
     sync(await invoke("get_state"));
