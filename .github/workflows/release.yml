@@ -65,6 +65,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: xBluegate ${{ github.ref_name }}
-          releaseBody: xBluegate 2.0 — a simpler AI workspace with live system usage. Download the installer for Windows, macOS (Apple Silicon or Intel), or Linux from the release assets.
+          releaseBody: xBluegate ${{ github.ref_name }} — a simpler AI workspace with live system usage and device identification. Download the installer for Windows, macOS (Apple Silicon or Intel), or Linux from the release assets.
           releaseDraft: true
           args: ${{ matrix.args }}

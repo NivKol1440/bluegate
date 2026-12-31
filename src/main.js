@@ -76,7 +76,7 @@ function render() {
       <main class="main">
         <header class="topbar"><div class="breadcrumb"><b>Chat</b></div><div class="topbar-actions"><span class="private-tag">${icon.shield} Private</span><button class="top-settings" data-action="manage" title="Manage models">${icon.settings}</button></div></header>
         <section class="performance" aria-label="System usage">
-          <div class="performance-heading"><div><span>THIS DEVICE</span><h2>System usage</h2></div><small id="system-status">Waiting for system readings…</small></div>
+          <div class="performance-heading"><div><span>THIS DEVICE</span><h2>System usage</h2><small id="device-description">${esc(deviceDescription(systemUsage.current))}</small></div><small id="system-status">Waiting for system readings…</small></div>
           <div class="system-metrics" id="system-metrics">${renderSystemMetrics()}</div>
         </section>
         <section class="conversation">
@@ -144,6 +144,12 @@ function renderSystemMetrics() {
   }).join("");
 }
 
+function deviceDescription(device) {
+  const details = [device?.deviceModel, device?.operatingSystem, device?.architecture]
+    .filter((value) => typeof value === "string" && value.trim());
+  return details.length ? details.join(" · ") : "Identifying this device…";
+}
+
 function memoryDetails() {
   const current = systemUsage.current;
   if (!current || current.memoryUsedBytes == null || current.memoryTotalBytes == null) return "Memory in use";
@@ -160,6 +166,8 @@ function updateSystemUsage(payload) {
   if (metrics) metrics.innerHTML = renderSystemMetrics();
   const status = document.querySelector("#system-status");
   if (status) status.textContent = `Live · updates every 2 seconds`;
+  const description = document.querySelector("#device-description");
+  if (description) description.textContent = deviceDescription(systemUsage.current);
 }
 
 function manageModal() {

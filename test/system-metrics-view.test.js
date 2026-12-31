@@ -43,6 +43,18 @@ test("system readings preserve detected hardware names and reject blank names", 
   assert.equal(usage.memoryName, "DDR5 · 5600 MT/s");
 });
 
+test("system readings preserve the machine model, operating system, and architecture", () => {
+  const usage = normalizeSystemUsage({
+    deviceModel: "Lenovo ThinkPad",
+    operatingSystem: "Windows 11 Pro",
+    architecture: "x86_64",
+  });
+
+  assert.equal(usage.deviceModel, "Lenovo ThinkPad");
+  assert.equal(usage.operatingSystem, "Windows 11 Pro");
+  assert.equal(usage.architecture, "x86_64");
+});
+
 test("sparkline coordinates stay in range and remain empty without readings", () => {
   assert.equal(sparklinePoints([null, Number.NaN]), "");
   assert.equal(sparklinePoints([0, 100]), "0.0,24.0 100.0,4.0");

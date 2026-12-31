@@ -22,6 +22,9 @@ export function normalizeSystemUsage(usage) {
     gpuName: name(usage?.gpuName),
     npuName: name(usage?.npuName),
     memoryName: name(usage?.memoryName),
+    deviceModel: name(usage?.deviceModel),
+    operatingSystem: name(usage?.operatingSystem),
+    architecture: name(usage?.architecture),
     gpuStatus: typeof usage?.gpuStatus === "string" ? usage.gpuStatus : "GPU data unavailable.",
     npuStatus: typeof usage?.npuStatus === "string" ? usage.npuStatus : "NPU data unavailable.",
   };
