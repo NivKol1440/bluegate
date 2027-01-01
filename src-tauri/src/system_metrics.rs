@@ -15,6 +15,9 @@ pub struct SystemUsage {
     gpu_name: Option<String>,
     npu_name: Option<String>,
     memory_name: Option<String>,
+    device_model: Option<String>,
+    operating_system: Option<String>,
+    architecture: String,
     gpu_status: String,
     npu_status: String,
 }
@@ -29,6 +32,7 @@ struct SystemHardware {
     gpu_name: Option<String>,
     npu_name: Option<String>,
     memory_name: Option<String>,
+    device_model: Option<String>,
 }
 
 impl SystemMonitor {
@@ -41,7 +45,7 @@ impl SystemMonitor {
             .first()
             .map(|cpu| cpu.brand().trim().to_string())
             .filter(|name| !name.is_empty());
-        let (gpu_name, npu_name, memory_name) = accelerator::hardware_names();
+        let (device_model, gpu_name, npu_name, memory_name) = accelerator::hardware_info();
         Self {
             system,
             hardware: SystemHardware {
@@ -49,6 +53,7 @@ impl SystemMonitor {
                 gpu_name,
                 npu_name,
                 memory_name,
+                device_model,
             },
         }
     }
@@ -77,6 +82,9 @@ impl SystemMonitor {
             gpu_name: self.hardware.gpu_name.clone(),
             npu_name: self.hardware.npu_name.clone(),
             memory_name: self.hardware.memory_name.clone(),
+            device_model: self.hardware.device_model.clone(),
+            operating_system: System::long_os_version().or_else(System::name),
+            architecture: std::env::consts::ARCH.to_string(),
             gpu_status,
             npu_status,
         }
@@ -96,7 +104,12 @@ mod accelerator {
     use nvml_wrapper::Nvml;
     use std::{fs, path::Path};
 
-    pub fn hardware_names() -> (Option<String>, Option<String>, Option<String>) {
+    pub fn hardware_info() -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) {
         let mut gpu_names = amd_gpu_names();
         if let Ok(nvml) = Nvml::init() {
             if let Ok(count) = nvml.device_count() {
@@ -109,9 +122,37 @@ mod accelerator {
                 }
             }
         }
-        gpu_names.sort();
-        gpu_names.dedup();
-        (join_names(gpu_names), accel_device_names(), None)
+        (
+            device_model(),
+            join_names(gpu_names),
+            accel_device_names(),
+            None,
+        )
+    }
+
+    fn device_model() -> Option<String> {
+        let manufacturer = read_trimmed("/sys/class/dmi/id/sys_vendor");
+        let product = read_trimmed("/sys/class/dmi/id/product_name");
+        let model = [manufacturer, product]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !model.is_empty() {
+            return Some(model);
+        }
+        read_trimmed("/proc/device-tree/model")
+    }
+
+    fn read_trimmed(path: &str) -> Option<String> {
+        fs::read_to_string(path)
+            .ok()
+            .map(|value| {
+                value
+                    .trim_matches(|character: char| character == '\0' || character.is_whitespace())
+                    .to_string()
+            })
+            .filter(|value| !value.is_empty())
     }
 
     pub fn usage() -> (Option<f32>, String, Option<f32>, String) {
@@ -215,6 +256,9 @@ mod accelerator {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const HARDWARE_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
+$computer = Get-CimInstance Win32_ComputerSystem
+$product = if ($computer.SystemFamily -and $computer.SystemFamily -ne $computer.Model) { $computer.SystemFamily } else { $computer.Model }
+$manufacturer = @($computer.Manufacturer, $product | Where-Object { $_ }) -join ' '
 $gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object Name | Where-Object { $_ } | Sort-Object -Unique)
 $npu = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match '(?i)(\bNPU\b|AI Boost|Neural Processor|Neural Engine)' } | ForEach-Object Name | Sort-Object -Unique)
 $memory = @(Get-CimInstance Win32_PhysicalMemory)
@@ -223,6 +267,7 @@ $memoryTypes = @($memory | ForEach-Object { $types[[int]$_.SMBIOSMemoryType] } |
 $speeds = @($memory | ForEach-Object { if ($_.ConfiguredClockSpeed -gt 0) { [string]$_.ConfiguredClockSpeed } elseif ($_.Speed -gt 0) { [string]$_.Speed } } | Sort-Object -Unique)
 $memoryName = @($memoryTypes + @($speeds | ForEach-Object { "$_ MT/s" })) -join ' · '
 [ordered]@{
+  deviceModel = if ($manufacturer.Trim()) { $manufacturer.Trim() } else { $null }
   gpu = if ($gpu.Count) { $gpu -join ' / ' } else { $null }
   npu = if ($npu.Count) { $npu -join ' / ' } else { $null }
   memory = if ($memoryName) { $memoryName } else { $null }
@@ -275,13 +320,20 @@ $result | ConvertTo-Json -Compress
     }
 
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct HardwareNames {
+        device_model: Option<String>,
         gpu: Option<String>,
         npu: Option<String>,
         memory: Option<String>,
     }
 
-    pub fn hardware_names() -> (Option<String>, Option<String>, Option<String>) {
+    pub fn hardware_info() -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) {
         let output = Command::new("powershell.exe")
             .args([
                 "-NoLogo",
@@ -297,8 +349,8 @@ $result | ConvertTo-Json -Compress
             .filter(|output| output.status.success())
             .and_then(|output| serde_json::from_slice::<HardwareNames>(&output.stdout).ok());
         match names {
-            Some(names) => (names.gpu, names.npu, names.memory),
-            None => (None, None, None),
+            Some(names) => (names.device_model, names.gpu, names.npu, names.memory),
+            None => (None, None, None, None),
         }
     }
 
@@ -342,29 +394,68 @@ $result | ConvertTo-Json -Compress
         };
         (usage.gpu, usage.npu)
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::HardwareNames;
+
+        #[test]
+        fn hardware_metadata_deserializes_camel_case_fields() {
+            let names: HardwareNames = serde_json::from_str(
+                r#"{"deviceModel":"Lenovo Slim 7","gpu":"Intel Arc","npu":null,"memory":"LPDDR5"}"#,
+            )
+            .expect("hardware metadata should match the PowerShell JSON");
+            assert_eq!(names.device_model.as_deref(), Some("Lenovo Slim 7"));
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
 mod accelerator {
     use std::process::Command;
 
-    pub fn hardware_names() -> (Option<String>, Option<String>, Option<String>) {
+    pub fn hardware_info() -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) {
         let output = Command::new("system_profiler")
-            .args(["SPDisplaysDataType", "-detailLevel", "mini"])
+            .args([
+                "SPHardwareDataType",
+                "SPDisplaysDataType",
+                "-detailLevel",
+                "mini",
+            ])
             .output()
-            .ok();
-        let gpu_name = output
+            .ok()
             .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .and_then(|output| {
-                let names = output
-                    .lines()
-                    .filter_map(|line| line.trim().strip_prefix("Chipset Model:"))
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .collect::<Vec<_>>();
-                (!names.is_empty()).then(|| names.join(" / "))
-            });
+            .and_then(|output| String::from_utf8(output.stdout).ok());
+        let Some(output) = output else {
+            return (None, None, None, None);
+        };
+        let model_name = output
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("Model Name:"))
+            .map(str::trim)
+            .find(|name| !name.is_empty());
+        let model_identifier = output
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("Model Identifier:"))
+            .map(str::trim)
+            .find(|name| !name.is_empty());
+        let device_model = match (model_name, model_identifier) {
+            (Some(name), Some(identifier)) => Some(format!("{name} ({identifier})")),
+            (Some(name), None) | (None, Some(name)) => Some(name.to_string()),
+            (None, None) => None,
+        };
+        let gpu_name = output
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("Chipset Model:"))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        let gpu_name = (!gpu_name.is_empty()).then(|| gpu_name.join(" / "));
         #[cfg(target_arch = "aarch64")]
         let npu_name = Some("Apple Neural Engine".into());
         #[cfg(not(target_arch = "aarch64"))]
@@ -373,7 +464,7 @@ mod accelerator {
         let memory_name = Some("Unified memory".into());
         #[cfg(not(target_arch = "aarch64"))]
         let memory_name = None;
-        (gpu_name, npu_name, memory_name)
+        (device_model, gpu_name, npu_name, memory_name)
     }
 
     pub fn usage() -> (Option<f32>, String, Option<f32>, String) {
@@ -388,8 +479,13 @@ mod accelerator {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 mod accelerator {
-    pub fn hardware_names() -> (Option<String>, Option<String>, Option<String>) {
-        (None, None, None)
+    pub fn hardware_info() -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) {
+        (None, None, None, None)
     }
 
     pub fn usage() -> (Option<f32>, String, Option<f32>, String) {
