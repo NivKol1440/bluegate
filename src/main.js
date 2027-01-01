@@ -47,7 +47,7 @@ function connectionLabel(provider) {
 }
 
 function providerMark(kind) {
-  return `<span class="provider-mark ${esc(kind)}">${kind === "ollama" ? "◎" : kind === "google" ? "✦" : kind === "anthropic" ? "A" : "◉"}</span>`;
+  return `<span class="provider-mark ${esc(kind)}">${kind === "ollama" ? "O" : kind === "google" ? "G" : kind === "anthropic" ? "A" : "◉"}</span>`;
 }
 
 function render() {
@@ -55,7 +55,7 @@ function render() {
   document.querySelector("#app").innerHTML = `
     <div class="shell">
       <aside class="sidebar">
-        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>xBluegate</span><small>2.0</small></div>
+        <div class="brand"><div class="brand-icon">${icon.sparkle}</div><span>xBluegate</span><small>2.0.1</small></div>
         <button class="nav-item selected">${icon.message}<span>Chat</span></button>
         <div class="section-label">MODELS<button class="mini-add" data-action="manage" aria-label="Add model">${icon.plus}</button></div>
         <div class="model-list">
@@ -70,7 +70,7 @@ function render() {
         <div class="sidebar-bottom">
           <div class="privacy-card">${icon.shield}<span><b>Private by design</b><small>Your keys stay in your system keyring.</small></span></div>
           <button class="nav-item manage-nav" data-action="manage">${icon.settings}<span>Manage models</span>${icon.chevron}</button>
-          <div class="account"><div class="avatar">x</div><span><b>xBluegate</b><small>Version 2.0</small></span><i></i></div>
+          <div class="account"><div class="avatar">x</div><span><b>xBluegate</b><small>Version 2.0.1</small></span><i></i></div>
         </div>
       </aside>
       <main class="main">
@@ -198,7 +198,7 @@ function manageModal() {
             <p class="oauth-status">${!state.googleOAuthStorageAvailable ? "Your system keyring is unavailable. Unlock or configure your desktop keyring before connecting." : state.googleOAuthConnected ? "Google account connected. Gemini requests use this Cloud project." : state.googleOAuthConfigured ? "OAuth client configured. Sign in to grant Gemini access." : "Create a Desktop app OAuth client and enable Generative Language API in your Google Cloud project."}</p>
             <div class="oauth-actions">
               <button class="secondary-button" type="button" data-action="save-google-oauth" ${state.googleOAuthConnected ? "disabled" : ""}>Save setup</button>
-              <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${canConnectGoogleOAuth(state) ? "" : "disabled"}>✦ ${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
+              <button class="google-signin-button" type="button" data-action="connect-google-oauth" ${canConnectGoogleOAuth(state) ? "" : "disabled"}>${state.googleOAuthConnected ? "Reconnect Google" : "Sign in with Google"}</button>
               ${state.googleOAuthConnected ? '<button class="disconnect-button" type="button" data-action="disconnect-google-oauth">Disconnect</button>' : ""}
             </div>
             ${state.googleOAuthConnected ? '<div class="oauth-add-model"><p>Sign-in is ready. Set a model name and optional endpoint above, then add this Gemini connection.</p><button class="primary-button" type="button" data-action="add-google-oauth-model">Add Gemini model</button></div>' : ""}
@@ -396,7 +396,7 @@ async function connectGoogleOAuth() {
   } catch (error) {
     notify(error);
     button.disabled = false;
-    button.textContent = "✦ Sign in with Google";
+    button.textContent = "Sign in with Google";
   }
 }
 
