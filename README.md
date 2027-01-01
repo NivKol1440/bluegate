@@ -1,6 +1,6 @@
 # xBluegate
 
-xBluegate 2.0.1 is a Windows, macOS, and Linux desktop AI workspace built with a lightweight Tauri shell and a web interface. It identifies the computer model, OS, and architecture, and shows system usage. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
+xBluegate 3.0.0 is a Windows, macOS, and Linux desktop AI workspace built with a lightweight Tauri shell and a web interface. It identifies the computer model, OS, and architecture, and shows system usage. It supports OpenAI, Anthropic, Google AI Studio, and local models served by Ollama. Gemini supports both an API key and Google account authorization.
 
 ## Requirements
 
@@ -53,8 +53,8 @@ Installers are written under `src-tauri/target/release/bundle/`.
 Set the same version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`, then push a version tag:
 
 ```powershell
-git tag v2.0.1
-git push origin v2.0.1
+git tag v3.0.0
+git push origin v3.0.0
 ```
 
 The **Release desktop apps** GitHub Actions workflow builds Windows MSI/NSIS installers, macOS DMGs for Apple Silicon and Intel, and Linux AppImage/DEB packages in parallel, then uploads them to a draft GitHub Release. The workflow needs the repository's default `GITHUB_TOKEN` with permission to create releases; no extra secret is required.
@@ -97,7 +97,7 @@ Add an Ollama connection using the model you pulled. The default local endpoint 
 
 ## System usage
 
-xBluegate 2.0.1 shows the detected computer model, operating-system version, and architecture, plus live system-wide CPU, GPU, NPU, and memory usage with short history graphs. It also shows processor, graphics, NPU, and memory details when the operating system reports them. GPU utilization is read from Windows GPU Engine counters or Linux AMD/NVIDIA drivers; macOS GPU utilization is not currently exposed. NPU readings appear only when Windows provides an NPU Engine counter; unsupported hardware and platforms are shown as unavailable, not as zero.
+xBluegate 3.0.0 shows the detected computer model, operating-system version, and architecture, plus live system-wide CPU, GPU, NPU, and memory usage with short history graphs. It also shows processor, graphics, NPU, and memory details when the operating system reports them. GPU utilization is read from Windows GPU Engine counters or Linux AMD/NVIDIA drivers; macOS GPU utilization is not currently exposed. NPU readings appear only when Windows provides an NPU Engine counter; unsupported hardware and platforms are shown as unavailable, not as zero.
 
 ## MVP scope
 

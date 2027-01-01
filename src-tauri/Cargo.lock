@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "bluegate"
-version = "2.0.1"
+version = "3.0.0"
 dependencies = [
  "base64 0.22.1",
  "keyring",
