@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { canConnectGoogleOAuth, createInitialState, syncAppState } from "./app-state.js";
+import {
+  activeConversation,
+  appendConversationMessage,
+  createConversation,
+  loadChatHistory,
+  providerConversations,
+  saveChatHistory,
+  selectConversation,
+} from "./chat-history.js";
 import { normalizeSystemUsage, sparklinePoints } from "./system-metrics-view.js";
 import "./style.css";
 
@@ -28,6 +37,7 @@ const icon = {
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>',
   message: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/></svg>',
   settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8.6 8.6 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8.6 8.6 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8.6 8.6 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8.6 8.6 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" transform="translate(-1 -1) scale(1.08)"/></svg>',
+  chevronDown: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
 };
 
 function esc(value = "") {
@@ -52,6 +62,7 @@ function providerMark(kind) {
 
 function render() {
   const active = activeProvider();
+  const conversation = activeConversation(state.chatHistory, state.activeProviderId);
   document.querySelector("#app").innerHTML = `
     <div class="shell">
       <aside class="sidebar">
@@ -59,12 +70,26 @@ function render() {
         <button class="nav-item selected">${icon.message}<span>Chat</span></button>
         <div class="section-label">MODELS<button class="mini-add" data-action="manage" aria-label="Add model">${icon.plus}</button></div>
         <div class="model-list">
-          ${state.providers.map((provider) => `
-            <button class="model-row ${provider.id === state.activeProviderId ? "active" : ""}" data-action="activate" data-id="${esc(provider.id)}">
-              ${providerMark(provider.kind)}
-              <span class="model-copy"><b>${esc(provider.name)}</b><small>${esc(provider.model)}</small></span>
-              ${provider.id === state.activeProviderId ? '<i class="selected-dot"></i>' : ""}
-            </button>`).join("")}
+          ${state.providers.map((provider) => {
+    const chats = [...providerConversations(state.chatHistory, provider.id)]
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    const menuOpen = state.openProviderMenuId === provider.id;
+    return `<div class="model-entry ${menuOpen ? "menu-open" : ""}">
+      <button class="model-select ${provider.id === state.activeProviderId ? "active" : ""}" data-action="activate" data-id="${esc(provider.id)}" title="${esc(provider.name)}">
+        ${providerMark(provider.kind)}
+        <span class="model-copy"><b>${esc(provider.name)}</b><small>${esc(provider.model)}</small></span>
+        ${provider.id === state.activeProviderId ? '<i class="selected-dot"></i>' : ""}
+      </button>
+      <button class="model-menu-toggle" data-action="toggle-chat-menu" data-id="${esc(provider.id)}" aria-label="Chats for ${esc(provider.name)}" aria-haspopup="menu" aria-expanded="${menuOpen}" title="Open chats">${icon.chevronDown}</button>
+      ${menuOpen ? `<div class="chat-menu" role="menu" aria-label="Chats for ${esc(provider.name)}">
+        <button class="new-chat-action" data-action="new-chat" data-id="${esc(provider.id)}">${icon.plus}<span>New chat</span></button>
+        ${chats.length ? `<div class="chat-menu-heading">RECENT CHATS</div>${chats.map((chat) => `
+          <button class="chat-menu-item ${chat.id === activeConversation(state.chatHistory, provider.id)?.id ? "selected" : ""}" data-action="select-chat" data-provider-id="${esc(provider.id)}" data-chat-id="${esc(chat.id)}" role="menuitem" title="${esc(chat.title)}">
+            <span class="chat-menu-mark">${icon.message}</span><span class="chat-menu-copy"><b>${esc(chat.title)}</b><small>${chat.messages.length} ${chat.messages.length === 1 ? "message" : "messages"}</small></span>
+          </button>`).join("")}` : '<p class="chat-menu-empty">No previous chats</p>'}
+      </div>` : ""}
+    </div>`;
+  }).join("")}
           ${state.providers.length ? "" : '<p class="no-models">Your connected models will show up here.</p>'}
         </div>
         <div class="sidebar-bottom">
@@ -80,7 +105,7 @@ function render() {
           <div class="system-metrics" id="system-metrics">${renderSystemMetrics()}</div>
         </section>
         <section class="conversation">
-          ${state.messages.length ? `<div class="messages">${state.messages.map(renderMessage).join("")}${state.busy ? '<div class="assistant-message"><div class="assistant-badge">' + icon.sparkle + '</div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div></div>' : ""}</div>` : renderWelcome(active)}
+          ${conversation?.messages.length ? `<div class="messages">${conversation.messages.map(renderMessage).join("")}${state.busyConversationId === conversation.id ? '<div class="assistant-message"><div class="assistant-badge">' + icon.sparkle + '</div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div></div>' : ""}</div>` : renderWelcome(active)}
         </section>
         <footer class="composer-area">
           ${!active ? '<p class="setup-line">Connect a model to begin <button data-action="manage">Add a provider</button></p>' : ""}
@@ -223,11 +248,17 @@ function manageModal() {
 function bindMainEvents() {
   document.querySelectorAll("[data-action='manage']").forEach((button) => button.addEventListener("click", manageModal));
   document.querySelectorAll("[data-action='activate']").forEach((button) => button.addEventListener("click", async () => {
-    try {
-      sync(await invoke("set_active_provider", { providerId: button.dataset.id }));
-      state.messages = [];
-      render();
-    } catch (error) { notify(error); }
+    await activateProvider(button.dataset.id);
+  }));
+  document.querySelectorAll("[data-action='toggle-chat-menu']").forEach((button) => button.addEventListener("click", () => {
+    state.openProviderMenuId = state.openProviderMenuId === button.dataset.id ? null : button.dataset.id;
+    render();
+  }));
+  document.querySelectorAll("[data-action='new-chat']").forEach((button) => button.addEventListener("click", async () => {
+    await openNewChat(button.dataset.id);
+  }));
+  document.querySelectorAll("[data-action='select-chat']").forEach((button) => button.addEventListener("click", async () => {
+    await openChat(button.dataset.providerId, button.dataset.chatId);
   }));
   document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
     const textarea = document.querySelector("textarea[name='prompt']");
@@ -245,6 +276,56 @@ function bindMainEvents() {
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   });
+}
+
+async function setActiveProvider(providerId) {
+  if (state.activeProviderId !== providerId) {
+    sync(await invoke("set_active_provider", { providerId }));
+  }
+}
+
+function ensureConversation(providerId) {
+  return activeConversation(state.chatHistory, providerId) ?? createConversation(state.chatHistory, providerId);
+}
+
+function persistChatHistory() {
+  try {
+    saveChatHistory(state.chatHistory, window.localStorage);
+  } catch (error) {
+    notify(error);
+  }
+}
+
+async function activateProvider(providerId) {
+  try {
+    await setActiveProvider(providerId);
+    ensureConversation(providerId);
+    state.openProviderMenuId = null;
+    persistChatHistory();
+    render();
+  } catch (error) { notify(error); }
+}
+
+async function openNewChat(providerId) {
+  try {
+    await setActiveProvider(providerId);
+    createConversation(state.chatHistory, providerId);
+    state.openProviderMenuId = null;
+    persistChatHistory();
+    render();
+  } catch (error) { notify(error); }
+}
+
+async function openChat(providerId, conversationId) {
+  try {
+    await setActiveProvider(providerId);
+    if (!selectConversation(state.chatHistory, providerId, conversationId)) {
+      throw new Error("The selected chat could not be found.");
+    }
+    state.openProviderMenuId = null;
+    persistChatHistory();
+    render();
+  } catch (error) { notify(error); }
 }
 
 function bindModalEvents() {
@@ -317,7 +398,8 @@ async function addProvider(event) {
   try {
     const result = await invoke("add_provider", { provider: payload });
     sync(result);
-    state.messages = [];
+    if (activeProvider()) ensureConversation(state.activeProviderId);
+    persistChatHistory();
     closeModal();
     render();
     notify("Model added securely.");
@@ -352,7 +434,8 @@ async function addGoogleOAuthProvider() {
     sync(await invoke("add_provider", { provider: {
       name, kind: "google", model, googleOAuth: true, baseUrl: null, apiKey: null,
     } }));
-    state.messages = [];
+    if (activeProvider()) ensureConversation(state.activeProviderId);
+    persistChatHistory();
     closeModal();
     render();
     notify("Gemini model added.");
@@ -442,7 +525,9 @@ async function removeProvider(button) {
   if (!provider || !window.confirm(`Remove ${provider.name} and delete its saved API key?`)) return;
   try {
     sync(await invoke("remove_provider", { providerId: button.dataset.id }));
-    if (!activeProvider()) state.messages = [];
+    if (activeProvider()) ensureConversation(state.activeProviderId);
+    persistChatHistory();
+    render();
     manageModal();
     notify("Model removed.");
   } catch (error) { notify(error); }
@@ -454,27 +539,31 @@ async function sendMessage(event) {
   const content = textarea.value.trim();
   const provider = activeProvider();
   if (!content || !provider || state.busy) return;
-  state.messages.push({ role: "user", content });
+  const conversation = ensureConversation(provider.id);
+  appendConversationMessage(state.chatHistory, provider.id, conversation.id, { role: "user", content });
+  const messages = conversation.messages
+    .filter(({ failed }) => !failed)
+    .map(({ role, content: text }) => ({ role, content: text }));
+  persistChatHistory();
   textarea.value = "";
   textarea.style.height = "auto";
   state.busy = true;
+  state.busyConversationId = conversation.id;
   render();
   try {
     const response = await invoke("send_chat", {
       providerId: provider.id,
-      messages: state.messages.filter(({ failed }) => !failed).map(({ role, content: text }) => ({ role, content: text })),
+      messages,
     });
-    if (state.activeProviderId === provider.id) {
-      state.messages.push({ role: "assistant", content: response, model: provider.model });
-    }
+    appendConversationMessage(state.chatHistory, provider.id, conversation.id, { role: "assistant", content: response, model: provider.model });
   } catch (error) {
-    if (state.activeProviderId === provider.id) {
-      const failed = state.messages.at(-1);
-      if (failed?.role === "user" && failed.content === content) failed.failed = true;
-      notify(error);
-    }
+    const failed = conversation.messages.at(-1);
+    if (failed?.role === "user" && failed.content === content) failed.failed = true;
+    notify(error);
   } finally {
+    persistChatHistory();
     state.busy = false;
+    state.busyConversationId = null;
     render();
     document.querySelector("textarea[name='prompt']")?.focus();
     document.querySelector(".messages")?.scrollTo({ top: 999999, behavior: "smooth" });
@@ -489,6 +578,13 @@ function closeModal() {
   document.querySelector("#modal-root").innerHTML = "";
 }
 
+function closeProviderMenu() {
+  state.openProviderMenuId = null;
+  document.querySelectorAll(".model-entry.menu-open").forEach((entry) => entry.classList.remove("menu-open"));
+  document.querySelectorAll(".model-menu-toggle[aria-expanded='true']").forEach((button) => button.setAttribute("aria-expanded", "false"));
+  document.querySelectorAll(".chat-menu").forEach((menu) => menu.remove());
+}
+
 let toastTimeout;
 function notify(error) {
   const toast = document.querySelector("#toast");
@@ -499,7 +595,24 @@ function notify(error) {
 }
 
 async function start() {
+  let historyError = null;
+  try {
+    state.chatHistory = loadChatHistory(window.localStorage);
+  } catch (error) {
+    historyError = error;
+  }
   render();
+  document.addEventListener("pointerdown", (event) => {
+    if (state.openProviderMenuId && !event.target.closest?.(".model-entry")) {
+      closeProviderMenu();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.openProviderMenuId) {
+      closeProviderMenu();
+    }
+  });
+  if (historyError) notify(historyError);
   if (!isTauri) {
     document.querySelector("#app").insertAdjacentHTML("beforeend", '<div class="preview-banner">Preview mode <code>npm run tauri dev</code></div>');
     return;
@@ -507,6 +620,10 @@ async function start() {
   try {
     await listen("system-usage", (event) => updateSystemUsage(event.payload));
     sync(await invoke("get_state"));
+    if (activeProvider() && !activeConversation(state.chatHistory, state.activeProviderId)) {
+      createConversation(state.chatHistory, state.activeProviderId);
+      persistChatHistory();
+    }
     render();
   } catch (error) { notify(error); }
 }

@@ -2,8 +2,10 @@ export function createInitialState() {
   return {
     providers: [],
     activeProviderId: null,
-    messages: [],
     busy: false,
+    busyConversationId: null,
+    chatHistory: {},
+    openProviderMenuId: null,
     providerFormKind: "openai",
     googleAuthMode: "api_key",
     googleOAuthConfigured: false,

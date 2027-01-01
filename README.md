@@ -92,7 +92,7 @@ Add an Ollama connection using the model you pulled. The default local endpoint 
 ## Privacy notes
 
 - API keys and Google OAuth access/refresh tokens are stored in the operating system's keyring backend (Windows Credential Manager, macOS Keychain, or Linux Secret Service). Client ID and project ID are non-secret settings stored in the app settings file.
-- Provider settings store metadata only; conversation history is held in memory for the current app session.
+- Chat history is saved locally on this device and separated by model; it is not synced to xBluegate or another service.
 - Hosted model requests go directly from the desktop backend to the selected provider. Ollama requests go to the configured endpoint.
 
 ## System usage
